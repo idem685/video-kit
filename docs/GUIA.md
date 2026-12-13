@@ -1,0 +1,123 @@
+# GUÍA — DE LA IDEA AL MP4
+
+## 1. Crear el proyecto
+
+```powershell
+node kit/scaffold.js nombre-del-video --duration 20 --title "Título real"
+```
+
+Para horizontal:
+
+```powershell
+node kit/scaffold.js nombre-del-video --aspect 16x9 --duration 30
+```
+
+Queda:
+
+```
+projects/nombre-del-video/
+  project.json
+  scene/index.html
+  assets/capturas/
+  assets/media/
+  assets/logos/
+  audio/
+  renders/
+```
+
+## 2. Editar la escena
+
+La escena es libre. El starter trae tres actos (apertura, cuerpo, cierre) y textos de ejemplo. Cambiá:
+
+- `project.json`: título, duración, color de acento.
+- `scene/index.html`: layout, animaciones, textos.
+- `assets/`: capturas, fotos, logos.
+
+Si el video es una serie, podés agregar `timeline.json` y leerlo desde la escena con `window.__TIMELINE__`.
+
+## 3. Aprobar barato
+
+```powershell
+node kit/contact.js --project projects/nombre-del-video
+```
+
+Genera un frame por plano a media resolución y una hoja 3 columnas en `renders/previews/plans/`. Si el layout está mal, se corrige acá, no después de 1500 frames.
+
+Definí los planos en `project.json`:
+
+```json
+"approval_frames": [
+  { "name": "apertura", "frame": 0 },
+  { "name": "testimonio", "frame": 300 },
+  { "name": "cierre", "frame": 1499 }
+]
+```
+
+O pasalos por CLI: `--frames 0,300,1499`.
+
+## 4. Render por rangos
+
+```powershell
+node kit/render.js --project projects/nombre-del-video --from 0 --to 600 --workers 2 --format jpeg
+```
+
+- `--format jpeg --quality 95`: más rápido, ideal para revisión.
+- `--format png`: master sin pérdida.
+- `--workers 2`: dos páginas en paralelo (más RAM).
+- `--cache false`: fuerza re-render del rango.
+
+El manifiesto `.render_manifest.json` guarda el hash de la escena + `project.json` + timeline. Si nada cambió, el rango se saltea. Si cambiás solo el cierre, renderizá solo el cierre.
+
+## 5. Encode
+
+```powershell
+node kit/encode.js --project projects/nombre-del-video --ext jpg
+```
+
+Toma el audio de `project.json` (`audio.mix`) si existe. Si no, genera video mudo. Salida: `renders/entrega/<slug>.mp4`.
+
+Si el MP4 está abierto en un reproductor, Windows bloquea la escritura. Cerrá el reproductor o usá `-Out` con otro nombre.
+
+## 6. QC
+
+```powershell
+node kit/qc.js --project projects/nombre-del-video
+```
+
+Verifica frames, duración, resolución, fps, códec, audio, loudness, true peak, tamaño, bitrate y MD5. Genera:
+
+- `renders/qc/qc_<archivo>.json`
+- `renders/previews/qc/contact_sheet.png`
+
+## 7. 9:16 y 16:9
+
+El motor toma tamaño y fps de `project.json`. La escena starter usa unidades `vmin`, así que el mismo layout funciona en ambos formatos. Para planos que necesiten otra composición, usá una variante:
+
+```css
+[data-aspect="16x9"] .open-title { font-size: 12vmin; }
+```
+
+Y en la escena:
+
+```js
+document.documentElement.dataset.aspect = cfg.width > cfg.height ? '16x9' : '9x16';
+```
+
+## 8. Blender
+
+Flujo recomendado:
+
+1. Render en Blender a la resolución del proyecto, 30 fps, PNG.
+2. Secuencia en `assets/media/plan_###/`.
+3. En la escena, mapear `n` al frame correspondiente de la secuencia.
+4. Si el plano es full-screen, también podés encodealo aparte y concatenarlo con FFmpeg.
+
+Para overlays con alpha: PNG RGBA y composición en la escena o con `ffmpeg -filter_complex overlay`.
+
+## 9. Convenciones
+
+- Un proyecto = una carpeta en `projects/`.
+- Nombres de archivo sin espacios, minúsculas.
+- No tocar `renders/` a mano; se regenera.
+- Series: `timeline.json`; piezas únicas: HTML directo.
+- Cada video conserva su escena. El kit no impone estructura.

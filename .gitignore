@@ -1,0 +1,9 @@
+node_modules/
+tools/*.exe
+tools/*.dll
+projects/*/renders/
+projects/*/assets/media/*
+!projects/*/assets/media/README.md
+*.log
+Thumbs.db
+.DS_Store

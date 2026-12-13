@@ -1,0 +1,51 @@
+{
+  "name": "demo-horizontal",
+  "title": "Demo horizontal",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration_sec": 2,
+  "total_frames": 60,
+  "accent": "#2F6BFF",
+  "scene": "scene/index.html",
+  "timeline": null,
+  "content": {
+    "kicker": "PIEZA / 01",
+    "subtitle": "Bajada / contexto",
+    "lines": [
+      "Primera línea de contenido",
+      "Segunda línea de contenido",
+      "Tercera línea de contenido"
+    ],
+    "closeKicker": "CIERRE",
+    "close": "FIN",
+    "disclaimer": ""
+  },
+  "approval_frames": [
+    {
+      "name": "inicio",
+      "frame": 0
+    },
+    {
+      "name": "medio",
+      "frame": 30
+    },
+    {
+      "name": "cierre",
+      "frame": 59
+    }
+  ],
+  "paths": {
+    "frames": "renders/frames",
+    "previews": "renders/previews",
+    "delivery": "renders/entrega",
+    "qc": "renders/qc"
+  },
+  "outputs": {
+    "video": "renders/entrega/demo-horizontal.mp4"
+  },
+  "audio": {
+    "mix": ""
+  },
+  "tools": {}
+}

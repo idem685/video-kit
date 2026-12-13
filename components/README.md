@@ -1,0 +1,15 @@
+# Componentes
+
+Escenas base para copiar, no para importar. Cada proyecto nace con `scene-starter` y después evoluciona libremente.
+
+## Disponibles
+
+- `scene-starter/` — apertura, cuerpo y cierre; 9:16 y 16:9; textos desde `project.json`.
+
+## Cómo sumar un componente
+
+1. Hacé el plano en un proyecto real.
+2. Si se repite en otro video, copiá la escena o el bloque a `components/<nombre>/`.
+3. Documentá qué espera del `project.json`.
+
+No agregues componentes “por si acaso”. Se crean cuando ya se repitieron al menos dos veces.

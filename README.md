@@ -1,0 +1,103 @@
+# video-kit
+
+Motor reutilizable para producir videos con escenas HTML: render por rangos, caché, contact sheets, encode y QC. Sirve para piezas 9:16 o 16:9, con estructura libre por proyecto.
+
+Si sos un agente, leé `AGENTS.md` antes de tocar nada.
+
+No es una plantilla de contenido. Es la planta de producción: cada video mantiene su propia escena y su propio guion; el kit aporta el pipeline.
+
+## Requisitos
+
+- Node.js 20+
+- Microsoft Edge o Google Chrome
+- FFmpeg (en `tools/ffmpeg.exe`, en el PATH, o definido en `project.json`)
+
+```powershell
+npm install
+```
+
+## Estructura
+
+```
+video-kit/
+  kit/                 motor: render, contact, encode, qc, scaffold
+  components/          escenas base para copiar
+  projects/            un proyecto por video
+  docs/GUIA.md         flujo completo
+```
+
+## Proyecto nuevo
+
+```powershell
+node kit/scaffold.js mi-video --duration 20 --title "Mi video"
+node kit/scaffold.js spot --aspect 16x9 --duration 30
+```
+
+Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio y carpetas de salida.
+
+## Flujo
+
+```powershell
+# 1. Aprobación rápida (1 frame por plano, media resolución)
+node kit/contact.js --project projects/mi-video
+
+# 2. Render por rango (cachea lo que no cambió)
+node kit/render.js --project projects/mi-video --from 0 --to 300 --workers 2 --format jpeg
+
+# 3. Encode
+node kit/encode.js --project projects/mi-video --ext jpg
+
+# 4. QC
+node kit/qc.js --project projects/mi-video
+```
+
+## project.json
+
+```json
+{
+  "name": "mi-video",
+  "title": "Mi video",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration_sec": 20,
+  "total_frames": 600,
+  "accent": "#E11D2E",
+  "scene": "scene/index.html",
+  "timeline": null,
+  "approval_frames": [{ "name": "inicio", "frame": 0 }],
+  "audio": { "mix": "audio/mix.wav" },
+  "outputs": { "video": "renders/entrega/mi-video.mp4" },
+  "tools": {}
+}
+```
+
+- `timeline` es opcional. Usalo solo si el video es una serie con estructura repetible.
+- `tools.ffmpeg` permite apuntar a un binario propio.
+- `browser.executablePath` permite forzar Edge/Chrome.
+
+## Escena
+
+La escena es HTML/CSS/JS y debe exponer:
+
+```js
+window.__ready = true;        // cuando fuentes y layout están listos
+window.renderFrame(n);        // dibuja el frame n (0-based)
+```
+
+El motor inyecta `window.__PROJECT__` y `window.__TIMELINE__` antes de cargar la página. No hace falta `fetch` ni servidor.
+
+## Blender
+
+Blender entra como proveedor de planos, no como editor principal:
+
+1. Renderizá una secuencia PNG a 30 fps con el mismo tamaño del proyecto.
+2. Guardala en `projects/<slug>/assets/media/`.
+3. Usala como fondo o capa dentro de la escena HTML (`<img>`/`<video>` o canvas).
+4. El encode final sigue siendo el del kit.
+
+Para composición con alpha, renderizá PNG RGBA y componé con FFmpeg antes del encode o dentro de la escena.
+
+## GitHub
+
+El repo está pensado para subirse tal cual. `.gitignore` excluye `node_modules`, `renders/` y binarios de `tools/`. Los proyectos conservan `project.json`, escena, audio y assets livianos.
