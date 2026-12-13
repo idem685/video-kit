@@ -9,6 +9,55 @@ Este repo es un **kit de producción**, no un video. El usuario no ejecuta coman
 - No reescribas `project.json` de otro proyecto.
 - No commitees `renders/`, `node_modules/` ni binarios de `tools/`.
 
+## Criterios Editoriales y Prohibiciones Visuales en Pantalla
+
+Estas reglas son **permanentes y obligatorias** para todo proyecto que parta de este kit. No son sugerencias estéticas: son criterios de entrega. Si una escena las incumple, no se aprueba ni se renderiza.
+
+### 1. Cero metadatos de producción en pantalla
+
+Queda estrictamente prohibido renderizar dentro del cuadro de video información técnica de archivo o render:
+
+- resolución (`1080x1920`, `1920x1080`, `1080 × 1920`);
+- aspect ratio (`9:16`, `16:9`, `4:5`);
+- frame rate (`30 FPS`, `30fps`);
+- duración (`25 S`, `50 s`);
+- timecodes de producción (`00:00:00:00`);
+- nombres de archivo;
+- códigos internos de escena (`SCENE_01`, `E01_P02`, `WIP`, `TEASER / 01`);
+- etiquetas genéricas de relleno (`SECCIÓN`, `MÓDULO`, `LQD`, `PIEZA / 01`, `IDEAS / 03`).
+
+Nada de esto puede aparecer como texto visible, ni como parte del diseño, ni “como estilo”. Tampoco se permiten barras superiores o inferiores con telemetría, chips técnicos, reglas de progreso con rótulos ni pies de página de producción.
+
+### 2. Prohibición de micro-textos decorativos ilegibles (“ruido de HUD”)
+
+- No usar texto pequeño (menor a **18–20 px en 1080×1920**) solo para rellenar bordes, esquinas o espacios vacíos.
+- Todo texto visible debe cumplir una función narrativa o informativa real para el espectador final y ser legible en la pantalla de un teléfono móvil.
+- Si un texto no aporta información, contexto o lectura, se elimina. No se agrega para “equilibrar” la composición.
+
+### 3. Respeto real por el espacio negativo y zonas seguras
+
+- El aire y el espacio vacío son recursos de composición, no errores que haya que llenar con texto chico.
+- En formatos verticales (9:16), los márgenes superior e inferior (zonas tapadas por la UI de Reels/TikTok) deben mantenerse limpios: sin barras de telemetría, timecodes, rótulos técnicos ni pies de página.
+- Ningún elemento narrativo importante debe quedar dentro de las zonas tapadas por la interfaz de la app.
+- La escena starter usa `--safe-top`, `--safe-bottom` y `--safe-x`; respetarlas o ampliarlas, nunca reducirlas para “ganar espacio”.
+
+### 4. Excepción única
+
+Solo se permiten datos o etiquetas pequeñas cuando forman parte genuina del contenido narrativo aprobado:
+
+- coordenadas geográficas reales en una escena sobre un lugar;
+- una fecha histórica real en un documental;
+- la fuente y/o fecha de una cita periodística.
+
+Aun en estos casos, el texto debe ser legible (≥ 18–20 px en 1080×1920) y tener función informativa, nunca decorativa.
+
+### 5. Aplicación y control
+
+- La plantilla `components/scene-starter/index.html` nace limpia: sin top bar, sin bottom bar, sin timecode, sin resolución, sin etiqueta de aspecto, sin barras de progreso con texto.
+- Antes de aprobar una escena, ejecutá `node kit/lint-scenes.js`. Si falla, corregí la escena o el `project.json`; no renderices.
+- Si el pedido creativo “necesita” un dato en pantalla, preguntá si es narrativo. Si no lo es, no va.
+- No reemplaces la limpieza por una estética de “interfaz/HUD de software”. Un video no es un dashboard.
+
 ## Pedido típico: “hacé un video de X”
 
 1. Crear el proyecto:
@@ -28,6 +77,8 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
    - El motor inyecta `window.__PROJECT__` y `window.__TIMELINE__`; no uses `fetch` ni servidor.
    - Usá `vmin` para que el layout funcione en 9:16 y 16:9.
    - Assets en `assets/capturas/`, `assets/media/`, `assets/logos/`.
+   - Nada de metadatos, timecodes ni micro-textos: leé la sección de criterios editoriales.
+   - Antes de aprobar: `node kit/lint-scenes.js`. Es bloqueante.
 
 4. Aprobación barata antes de renderizar todo:
 

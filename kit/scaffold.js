@@ -66,14 +66,14 @@ const config = {
   scene: 'scene/index.html',
   timeline: null,
   content: {
-    kicker: 'PIEZA / 01',
-    subtitle: 'Bajada / contexto',
+    kicker: '',
+    subtitle: '',
     lines: [
       'Primera línea de contenido',
       'Segunda línea de contenido',
       'Tercera línea de contenido'
     ],
-    closeKicker: 'CIERRE',
+    closeKicker: '',
     close: 'FIN',
     disclaimer: ''
   },

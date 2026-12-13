@@ -4,7 +4,7 @@ Escenas base para copiar, no para importar. Cada proyecto nace con `scene-starte
 
 ## Disponibles
 
-- `scene-starter/` — apertura, cuerpo y cierre; 9:16 y 16:9; textos desde `project.json`.
+- `scene-starter/` — apertura, cuerpo y cierre; 9:16 y 16:9; textos desde `project.json`; sin metadatos, timecodes ni HUD.
 
 ## Cómo sumar un componente
 

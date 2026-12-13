@@ -9,7 +9,8 @@
     "contact": "node kit/contact.js",
     "encode": "node kit/encode.js",
     "qc": "node kit/qc.js",
-    "doctor": "node kit/doctor.js"
+    "doctor": "node kit/doctor.js",
+    "lint": "node kit/lint-scenes.js"
   },
   "dependencies": {
     "puppeteer-core": "^24.0.0"

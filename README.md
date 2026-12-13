@@ -39,6 +39,9 @@ Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio y ca
 ## Flujo
 
 ```powershell
+# 0. Control editorial (bloqueante)
+node kit/lint-scenes.js
+
 # 1. Aprobación rápida (1 frame por plano, media resolución)
 node kit/contact.js --project projects/mi-video
 
@@ -87,6 +90,16 @@ window.renderFrame(n);        // dibuja el frame n (0-based)
 ```
 
 El motor inyecta `window.__PROJECT__` y `window.__TIMELINE__` antes de cargar la página. No hace falta `fetch` ni servidor.
+
+## Reglas visuales
+
+Las reglas editoriales son obligatorias y están en `AGENTS.md`. En resumen: nada de resolución, aspecto, FPS, timecode, nombres de archivo ni códigos de escena en pantalla; nada de micro-textos decorativos; espacio negativo y zonas seguras limpios.
+
+Control bloqueante antes de renderizar:
+
+```powershell
+node kit/lint-scenes.js
+```
 
 ## Blender
 

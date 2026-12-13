@@ -2,8 +2,10 @@
 
 Un video por carpeta.
 
-- `demo-vertical/` — ejemplo 9:16 de 3 s, con audio.
+- `demo-vertical/` — ejemplo 9:16 de 3 s, sin audio.
 - `demo-horizontal/` — ejemplo 16:9 de 2 s, sin audio.
+
+Ambos nacen sin metadatos ni HUD: sirven como referencia de lo que se espera.
 
 Los ejemplos se pueden borrar cuando ya no sirvan. Sus `renders/` están ignorados por git.
 

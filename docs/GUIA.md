@@ -25,9 +25,24 @@ projects/nombre-del-video/
   renders/
 ```
 
+## 1.1 Reglas visuales obligatorias
+
+Antes de editar la escena, leé la sección **“Criterios Editoriales y Prohibiciones Visuales en Pantalla”** de `AGENTS.md`. Resumen:
+
+- Nada de resolución, aspecto, FPS, duración, timecodes, nombres de archivo, códigos de escena ni etiquetas de relleno en pantalla.
+- Nada de micro-textos decorativos: todo texto visible debe ser legible y tener función narrativa.
+- El espacio negativo se respeta; los márgenes superiores e inferiores quedan limpios.
+- La única excepción son datos narrativos reales (coordenadas, fechas, fuentes), siempre legibles.
+
+Control bloqueante:
+
+```powershell
+node kit/lint-scenes.js
+```
+
 ## 2. Editar la escena
 
-La escena es libre. El starter trae tres actos (apertura, cuerpo, cierre) y textos de ejemplo. Cambiá:
+La escena es libre. El starter trae tres actos (apertura, cuerpo, cierre) y textos de ejemplo. No trae barras, timecodes ni etiquetas técnicas. Cambiá:
 
 - `project.json`: título, duración, color de acento.
 - `scene/index.html`: layout, animaciones, textos.
