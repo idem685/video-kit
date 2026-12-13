@@ -14,6 +14,7 @@ No es una plantilla de contenido. Es la planta de producción: cada video mantie
 
 ```powershell
 npm install
+node kit/doctor.js
 ```
 
 ## Estructura

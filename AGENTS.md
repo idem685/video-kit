@@ -80,6 +80,7 @@ Blender es proveedor de planos, no editor principal.
 ## Herramientas
 
 - Node 20+, Edge/Chrome, FFmpeg.
+- Diagnóstico: `node kit/doctor.js`.
 - FFmpeg se busca en: `project.json` (`tools.ffmpeg`), `FFMPEG`, `tools/ffmpeg.exe`, `tools/ffmpeg.exe` del proyecto, PATH.
 - Si `npm install` no se corrió: `npm install`.
 
