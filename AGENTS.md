@@ -58,6 +58,45 @@ Aun en estos casos, el texto debe ser legible (≥ 18–20 px en 1080×1920) y t
 - Si el pedido creativo “necesita” un dato en pantalla, preguntá si es narrativo. Si no lo es, no va.
 - No reemplaces la limpieza por una estética de “interfaz/HUD de software”. Un video no es un dashboard.
 
+## Diseño sonoro y audio
+
+Si el pedido toca sonido —efectos, ambiente, música, locución o mezcla— es **obligatorio** leer y aplicar `docs/SOUND_WORKFLOW.md` completo.
+
+Reglas duras:
+
+- **Frame-exact:** todo cue sale de `timeline.json` o de la configuración temporal del proyecto. Nunca hardcodear segundos a mano.
+- **Identidad sonora:** el audio se diseña como arquitectura (base, acentos, transiciones, textura, silencio), no como adornos agregados al final.
+- **Fuentes:** Mixkit, Pixabay y Freesound (CC0 o CC-BY verificada). Nada de descargas sin licencia ni previews de baja calidad como audio final.
+- **Manifiesto obligatorio:** todo candidato o seleccionado va en `audio/soundboard.json` y se refleja en `audio/SOUND_MANIFEST.md`; la licencia se respalda en `audio/licenses/`.
+- **Exploración:** antes de aprobar, 2 o 3 mezclas completas en WAV 48 kHz y comparación en el soundboard local.
+- **Anti-patrones:** nada de sonidos de videojuego, notificaciones de sistema, whooshes repetidos sin variación, alarmas cliché, transiciones corporativas baratas ni saturación en graves.
+- **Mezcla:** 48 kHz, margen sin clipping, objetivo −14 LUFS / true peak ≤ −1.5 dBTP, verificación en auriculares y parlante de teléfono.
+- **Soundboard:** `lib/soundboard.html` + `lib/soundboard.js`, 100% offline. Debe mostrar origen, licencia, frame y escena, y comparar mezclas.
+- **Validación bloqueante:** antes de aprobar, `node kit/audio.js --project projects/<slug> --strict`.
+
+Estructura de audio por proyecto:
+
+```
+audio/sources/       librería base y síntesis propia
+audio/candidates/    descargas en evaluación
+audio/selected/      recursos aprobados
+audio/mixes/         propuestas y mezcla final WAV 48 kHz
+audio/licenses/      respaldo de licencias
+audio/soundboard.json
+audio/soundboard-data.js
+audio/SOUND_MANIFEST.md
+lib/soundboard.html
+lib/soundboard.js
+```
+
+La mezcla elegida se apunta en `project.json`:
+
+```json
+"audio": { "mix": "audio/mixes/mix_elegida.wav" }
+```
+
+No modifiques los scripts de render de video para resolver audio.
+
 ## Pedido típico: “hacé un video de X”
 
 1. Crear el proyecto:
@@ -79,6 +118,12 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
    - Assets en `assets/capturas/`, `assets/media/`, `assets/logos/`.
    - Nada de metadatos, timecodes ni micro-textos: leé la sección de criterios editoriales.
    - Antes de aprobar: `node kit/lint-scenes.js`. Es bloqueante.
+
+3.1. Si la pieza lleva audio, seguí `docs/SOUND_WORKFLOW.md` antes de aprobar:
+   - cargá recursos en `audio/soundboard.json` con frame, escena, fuente y licencia;
+   - generá 2–3 mezclas completas en `audio/mixes/`;
+   - ejecutá `node kit/audio.js --project projects/<slug> --strict`;
+   - abrí `lib/soundboard.html` y compará.
 
 4. Aprobación barata antes de renderizar todo:
 
@@ -139,13 +184,16 @@ Blender es proveedor de planos, no editor principal.
 
 - `README.md` — panorama.
 - `docs/GUIA.md` — flujo detallado.
+- `docs/SOUND_WORKFLOW.md` — flujo de audio obligatorio.
 - `projects/demo-vertical/` y `projects/demo-horizontal/` — ejemplos funcionando.
 - `components/scene-starter/index.html` — base de escena.
+- `components/soundboard/` — soundboard local.
 
 ## Entrega
 
 - Video: `projects/<slug>/renders/entrega/<slug>.mp4`.
 - QC: `projects/<slug>/renders/qc/qc_<archivo>.json`.
 - Preview: `projects/<slug>/renders/previews/`.
+- Audio: `projects/<slug>/audio/mixes/` + `SOUND_MANIFEST.md`.
 
 Reportá al usuario: duración, frames, resolución, loudness, true peak, tamaño y MD5. Si el MP4 está abierto en un reproductor, el encode falla por permiso: usá otro `--out` o pedile que lo cierre.

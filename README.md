@@ -101,6 +101,24 @@ Control bloqueante antes de renderizar:
 node kit/lint-scenes.js
 ```
 
+## Audio
+
+El diseño sonoro tiene su propio flujo obligatorio en `docs/SOUND_WORKFLOW.md`: fuentes con licencia, manifiesto, 2–3 mezclas completas, soundboard offline y validación.
+
+Cada proyecto nace con:
+
+```
+audio/sources/  candidates/  selected/  mixes/  licenses/
+audio/soundboard.json
+audio/SOUND_MANIFEST.md
+lib/soundboard.html
+lib/soundboard.js
+```
+
+```powershell
+node kit/audio.js --project projects/mi-video --strict
+```
+
 ## Blender
 
 Blender entra como proveedor de planos, no como editor principal:

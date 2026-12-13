@@ -5,6 +5,7 @@ Escenas base para copiar, no para importar. Cada proyecto nace con `scene-starte
 ## Disponibles
 
 - `scene-starter/` — apertura, cuerpo y cierre; 9:16 y 16:9; textos desde `project.json`; sin metadatos, timecodes ni HUD.
+- `soundboard/` — interfaz local offline para escuchar efectos y comparar mezclas. El scaffold la copia a `lib/soundboard.html` y `lib/soundboard.js` en cada proyecto.
 
 ## Cómo sumar un componente
 

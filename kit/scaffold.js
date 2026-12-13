@@ -42,7 +42,12 @@ const dirs = [
   'assets/capturas',
   'assets/media',
   'assets/logos',
-  'audio',
+  'audio/sources',
+  'audio/candidates',
+  'audio/selected',
+  'audio/mixes',
+  'audio/licenses',
+  'lib',
   'renders/frames',
   'renders/previews',
   'renders/entrega',
@@ -52,6 +57,7 @@ for (const dir of dirs) fs.mkdirSync(path.join(target, dir), { recursive: true }
 
 const template = path.join(KIT_ROOT, 'components', 'scene-starter');
 fs.cpSync(template, path.join(target, 'scene'), { recursive: true });
+fs.cpSync(path.join(KIT_ROOT, 'components', 'soundboard'), path.join(target, 'lib'), { recursive: true });
 
 const totalFrames = Math.round(duration * fps);
 const config = {
@@ -103,13 +109,106 @@ fs.writeFileSync(path.join(target, 'assets', 'README.md'),
   '# Assets\n\n- `capturas/`: capturas o imágenes de origen.\n- `media/`: video, fotos, overlays.\n- `logos/`: marcas y SVG.\n\nNombres sin espacios y en minúsculas.\n');
 
 fs.writeFileSync(path.join(target, 'audio', 'README.md'),
-  '# Audio\n\nDejá la mezcla final en `audio/mix.wav` (48 kHz, 24 bit, estéreo) y apuntala en `project.json`:\n\n```json\n"audio": { "mix": "audio/mix.wav" }\n```\n\nSin audio, el encode genera video mudo.\n');
+  [
+    '# Audio',
+    '',
+    'Flujo obligatorio: `docs/SOUND_WORKFLOW.md`.',
+    '',
+    '## Carpetas',
+    '',
+    '- `sources/`: librería base y síntesis propia.',
+    '- `candidates/`: descargas en evaluación.',
+    '- `selected/`: recursos aprobados.',
+    '- `mixes/`: propuestas completas y mezcla final en WAV 48 kHz.',
+    '- `licenses/`: respaldos de licencia.',
+    '',
+    '## Registro',
+    '',
+    'Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar en `soundboard.json`.',
+    'Después generá manifiesto y datos del soundboard:',
+    '',
+    '```powershell',
+    'node kit/audio.js --project projects/<slug>',
+    '```',
+    '',
+    'Validación bloqueante:',
+    '',
+    '```powershell',
+    'node kit/audio.js --project projects/<slug> --strict',
+    '```',
+    '',
+    '## Mezcla final',
+    '',
+    'Apuntá la mezcla elegida en `project.json`:',
+    '',
+    '```json',
+    '"audio": { "mix": "audio/mixes/mix_elegida.wav" }',
+    '```',
+    '',
+    'Sin audio, el encode genera video mudo.',
+    ''
+  ].join('\n')
+);
+
+fs.writeFileSync(path.join(target, 'audio', 'soundboard.json'),
+  JSON.stringify({ project: slug, fps, entries: [], mixes: [] }, null, 2) + '\n');
+
+const initialSoundboard = {
+  project: slug,
+  title,
+  fps,
+  entries: [],
+  mixes: [],
+  warnings: [`Ejecutá node kit/audio.js --project projects/${slug} después de cargar sonidos.`]
+};
+fs.writeFileSync(
+  path.join(target, 'audio', 'soundboard-data.js'),
+  `window.SOUNDBOARD_DATA = ${JSON.stringify(initialSoundboard, null, 2).replace(/</g, '\\u003c')};\n`
+);
+
+fs.writeFileSync(path.join(target, 'audio', 'SOUND_MANIFEST.md'),
+  [
+    '# SOUND MANIFEST',
+    '',
+    `**Proyecto:** ${title}`,
+    `**FPS:** ${fps}`,
+    '**Estado:** sin recursos registrados.',
+    '',
+    '> Generado desde `audio/soundboard.json` con `node kit/audio.js`. No editar a mano: cambiar el JSON y regenerar.',
+    '',
+    '## Efectos y recursos',
+    '',
+    '| # | Archivo | Nombre | Autor / Fuente | URL | Duración | Formato | Licencia | Uso comercial | Frame | Escena | Justificación | Respaldo |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    '| — | — | — | — | — | — | — | — | — | — | — | — | — |',
+    '',
+    '## Mezclas completas',
+    '',
+    '| # | Archivo | Nombre | Duración | Formato | Sample rate | Nota |',
+    '|---|---|---|---|---|---|---|',
+    '| — | — | — | — | — | — | — |',
+    '',
+    '## Control',
+    '',
+    '- PENDIENTE: cargar y registrar sonidos.',
+    '',
+    '## Reglas',
+    '',
+    '- Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar registrado.',
+    '- La licencia debe permitir uso comercial y estar respaldada en `audio/licenses/`.',
+    '- Los frames salen de `timeline.json` o `project.json`, nunca de segundos hardcodeados.',
+    '- No se usan previews de baja calidad como audio final.',
+    ''
+  ].join('\n')
+);
 
 console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
 console.log('\nSiguiente:');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))}`);
-console.log(`  2. node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  3. node kit/render.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  4. node kit/encode.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  5. node kit/qc.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  2. Audio: leé docs/SOUND_WORKFLOW.md y cargá audio/soundboard.json`);
+console.log(`  3. node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
+console.log(`  4. node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  5. node kit/render.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  6. node kit/encode.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  7. node kit/qc.js --project ${path.relative(process.cwd(), target)}`);

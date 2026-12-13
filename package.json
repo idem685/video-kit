@@ -10,7 +10,8 @@
     "encode": "node kit/encode.js",
     "qc": "node kit/qc.js",
     "doctor": "node kit/doctor.js",
-    "lint": "node kit/lint-scenes.js"
+    "lint": "node kit/lint-scenes.js",
+    "audio": "node kit/audio.js"
   },
   "dependencies": {
     "puppeteer-core": "^24.0.0"

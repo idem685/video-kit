@@ -13,7 +13,6 @@ const roots = [
   path.join(KIT_ROOT, 'components'),
   path.join(KIT_ROOT, 'projects')
 ];
-
 const TEXT_RULES = [
   { re: /\b\d{1,2}:\d{2}:\d{2}[:;]\d{2}\b/, label: 'timecode de producción' },
   { re: /\b(?:1080|1920|1280|720|3840|2160)\s*[x×]\s*\d{3,4}\b/i, label: 'resolución en pantalla' },
@@ -28,7 +27,7 @@ const TEXT_RULES = [
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'renders' || entry.name.startsWith('.')) continue;
+    if (entry.name === 'node_modules' || entry.name === 'renders' || entry.name === 'lib' || entry.name === 'soundboard' || entry.name.startsWith('.')) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
     else if (/\.html$/i.test(entry.name)) out.push(full);

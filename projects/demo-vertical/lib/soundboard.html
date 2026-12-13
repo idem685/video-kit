@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundboard</title>
+<style>
+  :root{--bg:#0B0B0C;--panel:#141416;--line:#2A2A2E;--ink:#F2F2F0;--muted:#9C9CA4;--accent:#E11D2E;--warn:#F2B84B;--ok:#53C08A}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif}
+  header{position:sticky;top:0;z-index:5;background:rgba(11,11,12,.94);border-bottom:1px solid var(--line);padding:18px 24px;backdrop-filter:blur(6px)}
+  h1{margin:0;font-size:20px;letter-spacing:.02em}
+  h2{font-size:15px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);margin:34px 0 14px}
+  .meta{color:var(--muted);font-size:13px;margin-top:4px}
+  main{max-width:1180px;margin:0 auto;padding:0 24px 80px}
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 8px}
+  input,select,button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit}
+  input{flex:1;min-width:240px}
+  button{cursor:pointer}
+  button:hover{border-color:#4A4A52}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .warnings{border:1px solid #4A3A18;background:#221B0E;color:var(--warn);border-radius:10px;padding:14px 16px;margin:18px 0}
+  .warnings ul{margin:8px 0 0;padding-left:20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .card h3{margin:0;font-size:17px;line-height:1.25}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
+  .tag{border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+  .tag.ok{color:var(--ok);border-color:#255E43}
+  .tag.bad{color:var(--accent);border-color:#5E252B}
+  .frame{font-variant-numeric:tabular-nums;color:var(--ink)}
+  audio{width:100%;height:38px}
+  a{color:#9EC5FF;text-decoration:none}
+  a:hover{text-decoration:underline}
+  .note{font-size:13px;color:var(--muted);margin:0}
+  .empty{border:1px dashed var(--line);border-radius:12px;padding:28px;color:var(--muted);text-align:center}
+  .mixes{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .compare{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .compare label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+  .status{font-size:13px;color:var(--muted)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Soundboard</h1>
+  <div class="meta" id="meta">Cargando…</div>
+</header>
+<main>
+  <div id="warnings" class="warnings hidden"></div>
+
+  <div class="filters">
+    <input id="search" type="search" placeholder="Buscar por nombre, escena, fuente o licencia…">
+    <select id="scene"><option value="">Todas las escenas</option></select>
+  </div>
+
+  <h2>Efectos y recursos</h2>
+  <div id="entries" class="grid"></div>
+
+  <h2>Mezclas completas</h2>
+  <div id="mixes" class="mixes"></div>
+  <div class="compare">
+    <label for="mixA">A</label>
+    <select id="mixA"></select>
+    <label for="mixB">B</label>
+    <select id="mixB"></select>
+    <button class="primary" id="playA">Reproducir A</button>
+    <button id="playB">Reproducir B</button>
+    <button id="compare">Comparar A → B</button>
+    <button id="stop">Detener</button>
+    <span class="status" id="status"></span>
+    <audio id="abAudio" class="hidden"></audio>
+  </div>
+</main>
+
+<script src="../audio/soundboard-data.js"></script>
+<script src="soundboard.js"></script>
+</body>
+</html>

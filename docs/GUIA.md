@@ -22,6 +22,17 @@ projects/nombre-del-video/
   assets/media/
   assets/logos/
   audio/
+    sources/
+    candidates/
+    selected/
+    mixes/
+    licenses/
+    soundboard.json
+    soundboard-data.js
+    SOUND_MANIFEST.md
+  lib/
+    soundboard.html
+    soundboard.js
   renders/
 ```
 
@@ -82,6 +93,32 @@ node kit/render.js --project projects/nombre-del-video --from 0 --to 600 --worke
 - `--cache false`: fuerza re-render del rango.
 
 El manifiesto `.render_manifest.json` guarda el hash de la escena + `project.json` + timeline. Si nada cambió, el rango se saltea. Si cambiás solo el cierre, renderizá solo el cierre.
+
+## 4.1 Sonido
+
+Si la pieza lleva audio, aplicá `docs/SOUND_WORKFLOW.md`. En resumen:
+
+1. Cargar recursos en `audio/soundboard.json` con frame, escena, fuente y licencia.
+2. Guardar respaldos en `audio/licenses/`.
+3. Armar 2–3 mezclas completas en `audio/mixes/` (WAV 48 kHz).
+4. Generar manifiesto y datos:
+
+```powershell
+node kit/audio.js --project projects/nombre-del-video
+```
+
+5. Comparar en `lib/soundboard.html`.
+6. Validar:
+
+```powershell
+node kit/audio.js --project projects/nombre-del-video --strict
+```
+
+7. Apuntar la mezcla elegida en `project.json`:
+
+```json
+"audio": { "mix": "audio/mixes/mix_elegida.wav" }
+```
 
 ## 5. Encode
 
