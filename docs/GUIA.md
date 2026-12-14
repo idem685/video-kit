@@ -27,12 +27,8 @@ projects/nombre-del-video/
     selected/
     mixes/
     licenses/
-    soundboard.json
-    soundboard-data.js
+    audio-manifest.json
     SOUND_MANIFEST.md
-  lib/
-    soundboard.html
-    soundboard.js
   renders/
 ```
 
@@ -109,10 +105,10 @@ Cada corrida (render/contact/check-determinism/encode/qc) deja una línea JSON e
 
 ## 4.1 Determinismo
 
-No uses capturas PNG para probar determinismo. El script compara hashes de estado entre una pasada secuencial y una aleatoria:
+No uses capturas PNG para probar determinismo. El script compara hashes de estado entre una pasada secuencial y una aleatoria. Ejecutalo solo a pedido o ante sospecha concreta, no como etapa obligatoria:
 
 ```powershell
-node kit/check-determinism.js --project projects/nombre-del-video --samples 750
+node kit/check-determinism.js --project projects/nombre-del-video --samples 120
 ```
 
 Si la escena usa canvas/WebGL, exponé `window.__frameState()` con el estado relevante. Si no, se hashea el HTML de `#stage` (o `body`).
@@ -121,16 +117,16 @@ Si la escena usa canvas/WebGL, exponé `window.__frameState()` con el estado rel
 
 Si la pieza lleva audio, aplicá `docs/SOUND_WORKFLOW.md`. En resumen:
 
-1. Cargar recursos en `audio/soundboard.json` con frame, escena, fuente y licencia.
+1. Cargar entre 8 y 25 muestras reales en `audio/audio-manifest.json` con frame, escena, fuente y licencia.
 2. Guardar respaldos en `audio/licenses/`.
-3. Armar 2–3 mezclas completas en `audio/mixes/` (WAV 48 kHz).
-4. Generar manifiesto y datos:
+3. Armar 3–5 mezclas completas en `audio/mixes/` (WAV 48 kHz estéreo, duración exacta, ≈ −14 LUFS, true peak ≤ −1.0 dBTP).
+4. Generar manifiesto:
 
 ```powershell
 node kit/audio.js --project projects/nombre-del-video
 ```
 
-5. Comparar en `lib/soundboard.html`.
+5. Entregar los `.wav` en carpeta y esperar elección. Sin soundboard salvo pedido explícito.
 6. Validar:
 
 ```powershell
@@ -141,6 +137,12 @@ node kit/audio.js --project projects/nombre-del-video --strict
 
 ```json
 "audio": { "mix": "audio/mixes/mix_elegida.wav" }
+```
+
+8. Multiplexar sobre el master existente, sin re-renderizar:
+
+```powershell
+node kit/mux-audio.js --project projects/nombre-del-video
 ```
 
 ## 5. Encode

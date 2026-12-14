@@ -40,6 +40,7 @@ Nada de esto puede aparecer como texto visible, ni como parte del diseño, ni �
 - En formatos verticales (9:16), los márgenes superior e inferior (zonas tapadas por la UI de Reels/TikTok) deben mantenerse limpios: sin barras de telemetría, timecodes, rótulos técnicos ni pies de página.
 - Ningún elemento narrativo importante debe quedar dentro de las zonas tapadas por la interfaz de la app.
 - La escena starter usa `--safe-top`, `--safe-bottom` y `--safe-x`; respetarlas o ampliarlas, nunca reducirlas para “ganar espacio”.
+- Zonas seguras de referencia en 1080×1920: **220 px arriba, 300 px abajo y 64 px laterales**. Escalar proporcionalmente en otros tamaños.
 
 ### 4. Excepción única
 
@@ -61,6 +62,8 @@ Aun en estos casos, el texto debe ser legible (≥ 18–20 px en 1080×1920) y t
 ## REGLAS DE EFICIENCIA — PRODUCCIÓN AUDIOVISUAL CON AGENTES
 
 **Principio general: baja resolución para explorar, alta resolución para aprobar y producir.**
+
+Flujo por instancias, con aprobación humana entre etapas: **exploración → styleframes → preview 540×960 → master 1080×1920**. No saltear etapas ni encadenar renders masivos sin aprobación.
 
 ### 1. Resoluciones según etapa
 
@@ -103,10 +106,11 @@ node kit/render.js --project projects/<slug> --format png
 
 - Separar la validación lógica del renderizado visual.
 - **No generar capturas PNG para probar determinismo.**
-- Validar frames comparando el estado calculado o el hash del DOM/SVG/datos entre una pasada secuencial y otra aleatoria:
+- El test de determinismo **no es parte del flujo por defecto**: ejecutarlo solo si el usuario lo pide o si hay sospecha concreta de no determinismo. No correr baterías masivas por costumbre.
+- Cuando se justifique, validar frames comparando el estado calculado o el hash del DOM/SVG/datos entre una pasada secuencial y otra aleatoria:
 
 ```powershell
-node kit/check-determinism.js --project projects/<slug> --samples 750
+node kit/check-determinism.js --project projects/<slug> --samples 120
 ```
 
 - Si la escena usa canvas/WebGL, exponer `window.__frameState()` con el estado relevante. Si no, el script hashea el HTML de `#stage` (o `body`).
@@ -124,27 +128,24 @@ Reglas duras:
 
 - **Frame-exact:** todo cue sale de `timeline.json` o de la configuración temporal del proyecto. Nunca hardcodear segundos a mano.
 - **Identidad sonora:** el audio se diseña como arquitectura (base, acentos, transiciones, textura, silencio), no como adornos agregados al final.
-- **Fuentes:** Mixkit, Pixabay y Freesound (CC0 o CC-BY verificada). Nada de descargas sin licencia ni previews de baja calidad como audio final.
-- **Manifiesto obligatorio:** todo candidato o seleccionado va en `audio/soundboard.json` y se refleja en `audio/SOUND_MANIFEST.md`; la licencia se respalda en `audio/licenses/`.
-- **Exploración:** antes de aprobar, 2 o 3 mezclas completas en WAV 48 kHz y comparación en el soundboard local.
-- **Anti-patrones:** nada de sonidos de videojuego, notificaciones de sistema, whooshes repetidos sin variación, alarmas cliché, transiciones corporativas baratas ni saturación en graves.
-- **Mezcla:** 48 kHz, margen sin clipping, objetivo −14 LUFS / true peak ≤ −1.5 dBTP, verificación en auriculares y parlante de teléfono.
-- **Soundboard:** `lib/soundboard.html` + `lib/soundboard.js`, 100% offline. Debe mostrar origen, licencia, frame y escena, y comparar mezclas.
-- **Validación bloqueante:** antes de aprobar, `node kit/audio.js --project projects/<slug> --strict`.
+- **Muestras reales, no síntesis:** prohibido generar tonos matemáticos, ruido blanco o golpes artificiales con FFmpeg como base. Usar siempre muestras acústicas, orgánicas, vocales, foley o cinematográficas de Mixkit, Pixabay o Freesound (CC0/CC-BY con uso comercial).
+- **Descarga acotada:** seleccionar entre **8 y 25 muestras clave**. Nada de descargas masivas ni archivos redundantes.
+- **Verificación:** cada muestra se valida con `ffprobe` (duración, sample rate, canales) y se registra en `audio/audio-manifest.json` + `audio/SOUND_MANIFEST.md`, con licencia y respaldo en `audio/licenses/`.
+- **Propuestas:** entregar **3 a 5 mezclas completas** en WAV 48 kHz estéreo, duración exacta del video, ≈ −14 LUFS y true peak **≤ −1.0 dBTP** dentro de `audio/mixes/`.
+- **Audición directa:** no construir ni actualizar soundboard HTML salvo pedido explícito del usuario. Entregar los `.wav` en carpeta y detenerse a esperar elección.
+- **Anti-patrones:** nada de sonidos de videojuego, notificaciones de sistema, whooshes repetidos sin variación, alarmas cliché, transiciones corporativas baratas, saturación en graves ni bases sintéticas.
+- **Validación bloqueante:** antes de entregar, `node kit/audio.js --project projects/<slug> --strict`.
 
 Estructura de audio por proyecto:
 
 ```
-audio/sources/       librería base y síntesis propia
-audio/candidates/    descargas en evaluación
-audio/selected/      recursos aprobados
-audio/mixes/         propuestas y mezcla final WAV 48 kHz
-audio/licenses/      respaldo de licencias
-audio/soundboard.json
-audio/soundboard-data.js
+audio/sources/           muestras originales
+audio/candidates/        descargas en evaluación
+audio/selected/          recursos aprobados
+audio/mixes/             3-5 propuestas y mezcla final WAV 48 kHz
+audio/licenses/          respaldo de licencias
+audio/audio-manifest.json
 audio/SOUND_MANIFEST.md
-lib/soundboard.html
-lib/soundboard.js
 ```
 
 La mezcla elegida se apunta en `project.json`:
@@ -153,7 +154,13 @@ La mezcla elegida se apunta en `project.json`:
 "audio": { "mix": "audio/mixes/mix_elegida.wav" }
 ```
 
-No modifiques los scripts de render de video para resolver audio.
+Y se integra al master existente **sin re-renderizar frames**:
+
+```powershell
+node kit/mux-audio.js --project projects/<slug>
+```
+
+El mux usa `-c:v copy` y recodifica solo el audio a AAC 192k / 48 kHz.
 
 ## Pedido típico: “hacé un video de X”
 
@@ -178,10 +185,10 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
    - Antes de aprobar: `node kit/lint-scenes.js --project <slug>`. Es bloqueante.
 
 3.1. Si la pieza lleva audio, seguí `docs/SOUND_WORKFLOW.md` antes de aprobar:
-   - cargá recursos en `audio/soundboard.json` con frame, escena, fuente y licencia;
-   - generá 2–3 mezclas completas en `audio/mixes/`;
+   - cargá entre 8 y 25 muestras reales en `audio/audio-manifest.json` con frame, escena, fuente y licencia;
+   - generá 3–5 mezclas completas en `audio/mixes/`;
    - ejecutá `node kit/audio.js --project projects/<slug> --strict`;
-   - abrí `lib/soundboard.html` y compará.
+   - entregá los `.wav` en carpeta y esperá la elección. No construyas soundboard salvo pedido explícito.
 
 4. Lint puntual y aprobación barata antes de renderizar todo:
 
@@ -192,10 +199,10 @@ node kit/contact.js --project projects/<slug>
 
 Mostrale al usuario la hoja de contactos. **Esperá la aprobación humana de la dirección visual**: no sigas sin aprobación si el pedido es visual.
 
-5. Determinismo muestral (sin capturas):
+5. (Opcional) Determinismo: **solo a pedido del usuario o ante sospecha concreta**. No es una etapa obligatoria ni una batería masiva por defecto.
 
 ```powershell
-node kit/check-determinism.js --project projects/<slug> --samples 750
+node kit/check-determinism.js --project projects/<slug> --samples 120
 ```
 
 6. Solo cuando sea necesario validar movimiento complejo, explorá en modo draft:
@@ -222,6 +229,14 @@ node kit/render.js --project projects/<slug> --format png
 ```powershell
 node kit/encode.js --project projects/<slug> --ext png
 ```
+
+8.1. Si hay mezcla aprobada y el master ya existe, multiplexá sin re-renderizar:
+
+```powershell
+node kit/mux-audio.js --project projects/<slug>
+```
+
+Usa `-c:v copy`; no vuelve a abrir el navegador ni renderiza frames.
 
 9. QC estricto:
 
@@ -261,7 +276,7 @@ Blender es proveedor de planos, no editor principal.
 - `docs/SOUND_WORKFLOW.md` — flujo de audio obligatorio.
 - `projects/demo-vertical/` y `projects/demo-horizontal/` — ejemplos funcionando.
 - `components/scene-starter/index.html` — base de escena.
-- `components/soundboard/` — soundboard local.
+- `components/soundboard/` — soundboard opcional, solo si el usuario lo pide.
 
 ## Entrega
 

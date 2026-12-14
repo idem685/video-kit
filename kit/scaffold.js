@@ -47,7 +47,6 @@ const dirs = [
   'audio/selected',
   'audio/mixes',
   'audio/licenses',
-  'lib',
   'renders/frames',
   'renders/previews',
   'renders/entrega',
@@ -57,7 +56,6 @@ for (const dir of dirs) fs.mkdirSync(path.join(target, dir), { recursive: true }
 
 const template = path.join(KIT_ROOT, 'components', 'scene-starter');
 fs.cpSync(template, path.join(target, 'scene'), { recursive: true });
-fs.cpSync(path.join(KIT_ROOT, 'components', 'soundboard'), path.join(target, 'lib'), { recursive: true });
 
 const totalFrames = Math.round(duration * fps);
 const config = {
@@ -116,16 +114,17 @@ fs.writeFileSync(path.join(target, 'audio', 'README.md'),
     '',
     '## Carpetas',
     '',
-    '- `sources/`: librería base y síntesis propia.',
+    '- `sources/`: muestras originales y librería base.',
     '- `candidates/`: descargas en evaluación.',
     '- `selected/`: recursos aprobados.',
-    '- `mixes/`: propuestas completas y mezcla final en WAV 48 kHz.',
+    '- `mixes/`: 3-5 propuestas completas y mezcla final en WAV 48 kHz.',
     '- `licenses/`: respaldos de licencia.',
     '',
     '## Registro',
     '',
-    'Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar en `soundboard.json`.',
-    'Después generá manifiesto y datos del soundboard:',
+    'Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar en `audio-manifest.json`.',
+    'El flujo pide entre 8 y 25 muestras reales. Prohibido sintetizar la base con tonos o ruido.',
+    'Después generá el manifiesto:',
     '',
     '```powershell',
     'node kit/audio.js --project projects/<slug>',
@@ -145,26 +144,17 @@ fs.writeFileSync(path.join(target, 'audio', 'README.md'),
     '"audio": { "mix": "audio/mixes/mix_elegida.wav" }',
     '```',
     '',
-    'Sin audio, el encode genera video mudo.',
+    'Y multiplexala sobre el master ya renderizado, sin volver a renderizar:',
+    '',
+    '```powershell',
+    'node kit/mux-audio.js --project projects/<slug>',
+    '```',
     ''
   ].join('\n')
 );
 
-fs.writeFileSync(path.join(target, 'audio', 'soundboard.json'),
+fs.writeFileSync(path.join(target, 'audio', 'audio-manifest.json'),
   JSON.stringify({ project: slug, fps, entries: [], mixes: [] }, null, 2) + '\n');
-
-const initialSoundboard = {
-  project: slug,
-  title,
-  fps,
-  entries: [],
-  mixes: [],
-  warnings: [`Ejecutá node kit/audio.js --project projects/${slug} después de cargar sonidos.`]
-};
-fs.writeFileSync(
-  path.join(target, 'audio', 'soundboard-data.js'),
-  `window.SOUNDBOARD_DATA = ${JSON.stringify(initialSoundboard, null, 2).replace(/</g, '\\u003c')};\n`
-);
 
 fs.writeFileSync(path.join(target, 'audio', 'SOUND_MANIFEST.md'),
   [
@@ -174,28 +164,30 @@ fs.writeFileSync(path.join(target, 'audio', 'SOUND_MANIFEST.md'),
     `**FPS:** ${fps}`,
     '**Estado:** sin recursos registrados.',
     '',
-    '> Generado desde `audio/soundboard.json` con `node kit/audio.js`. No editar a mano: cambiar el JSON y regenerar.',
+    '> Generado desde `audio/audio-manifest.json` con `node kit/audio.js`. No editar a mano: cambiar el JSON y regenerar.',
     '',
-    '## Efectos y recursos',
+    '## Muestras',
     '',
-    '| # | Archivo | Nombre | Autor / Fuente | URL | Duración | Formato | Licencia | Uso comercial | Frame | Escena | Justificación | Respaldo |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-    '| — | — | — | — | — | — | — | — | — | — | — | — | — |',
+    '| # | Archivo | Nombre | Autor / Fuente | URL | Duración | Formato | SR / Canales | Licencia | Uso comercial | Frame | Escena | Justificación | Respaldo |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    '| — | — | — | — | — | — | — | — | — | — | — | — | — | — |',
     '',
     '## Mezclas completas',
     '',
-    '| # | Archivo | Nombre | Duración | Formato | Sample rate | Nota |',
-    '|---|---|---|---|---|---|---|',
-    '| — | — | — | — | — | — | — |',
+    '| # | Archivo | Nombre | Duración | SR / Canales | LUFS | True peak | Nota |',
+    '|---|---|---|---|---|---|---|---|',
+    '| — | — | — | — | — | — | — | — |',
     '',
     '## Control',
     '',
-    '- PENDIENTE: cargar y registrar sonidos.',
+    '- PENDIENTE: cargar entre 8 y 25 muestras reales y 3-5 mezclas completas.',
     '',
     '## Reglas',
     '',
+    '- Usar muestras reales de Mixkit, Pixabay o Freesound CC0/CC-BY. Prohibido sintetizar la base con tonos, ruido o golpes artificiales.',
     '- Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar registrado.',
     '- La licencia debe permitir uso comercial y estar respaldada en `audio/licenses/`.',
+    '- Entregar 3-5 mezclas WAV 48 kHz estéreo, duración exacta, ≈ -14 LUFS, true peak ≤ -1.0 dBTP.',
     '- Los frames salen de `timeline.json` o `project.json`, nunca de segundos hardcodeados.',
     '- No se usan previews de baja calidad como audio final.',
     ''
@@ -206,15 +198,14 @@ console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
 console.log('\nSiguiente (flujo recomendado):');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))}`);
-console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md, cargá audio/soundboard.json`);
-console.log(`     y node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
-console.log(`  3. node kit/lint-scenes.js --project ${slug}`);
+console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md, cargá 8-25 muestras en audio/audio-manifest.json`);
+console.log(`     y generá 3-5 mezclas en audio/mixes/. Luego: node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
+console.log(`  3. node kit/lint-scenes.js`);
 console.log(`  4. node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
 console.log(`  5. Aprobación humana de la dirección visual.`);
-console.log(`  6. node kit/check-determinism.js --project ${path.relative(process.cwd(), target)} --samples 750`);
-console.log(`  7. Solo si hay que validar movimiento complejo:`);
-console.log(`     node kit/render.js --project ${path.relative(process.cwd(), target)} --draft --format jpeg`);
-console.log(`  8. node kit/render.js --project ${path.relative(process.cwd(), target)} --format png`);
-console.log(`  9. node kit/encode.js --project ${path.relative(process.cwd(), target)} --ext png`);
-console.log(` 10. node kit/qc.js --project ${path.relative(process.cwd(), target)} --strict`);
-console.log('  Cada corrida deja su telemetría en renders/runs.jsonl.');
+console.log(`  6. Si hay que validar movimiento: node kit/render.js --project ${path.relative(process.cwd(), target)} --draft --format jpeg`);
+console.log(`  7. Master: node kit/render.js --project ${path.relative(process.cwd(), target)} --format png`);
+console.log(`  8. node kit/encode.js --project ${path.relative(process.cwd(), target)} --ext png`);
+console.log(`  9. Audio final: node kit/mux-audio.js --project ${path.relative(process.cwd(), target)}`);
+console.log(` 10. node kit/qc.js --project ${path.relative(process.cwd(), target)}`);
+console.log('  Determinismo: solo a pedido o ante sospecha, con --samples.');

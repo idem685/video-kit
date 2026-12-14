@@ -15,7 +15,8 @@
     "render:draft": "node kit/render.js --draft --format jpeg",
     "qc:strict": "node kit/qc.js --strict",
     "render:full": "node kit/render.js",
-    "check:determinism": "node kit/check-determinism.js"
+    "check:determinism": "node kit/check-determinism.js",
+    "mux": "node kit/mux-audio.js"
   },
   "dependencies": {
     "puppeteer-core": "^24.0.0"

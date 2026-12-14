@@ -47,19 +47,24 @@ node kit/contact.js --project projects/mi-video
 
 # 3. Aprobación humana de la dirección visual.
 
-# 4. Determinismo muestral (sin capturas)
-node kit/check-determinism.js --project projects/mi-video --samples 750
+# 4. Aprobación humana de la dirección visual.
 
-# 5. Solo si hay que validar movimiento complejo: draft completo 540x960
+# 5. (Opcional) determinismo, solo a pedido o ante sospecha
+node kit/check-determinism.js --project projects/mi-video --samples 120
+
+# 6. Solo si hay que validar movimiento complejo: draft completo 540x960
 node kit/render.js --project projects/mi-video --draft --format jpeg
 
-# 6. Master final 1080x1920 (solo después de aprobar)
+# 7. Master final 1080x1920 (solo después de aprobar)
 node kit/render.js --project projects/mi-video --format png
 
-# 7. Encode (valida manifiesto y cobertura antes de invocar FFmpeg)
+# 8. Encode (valida manifiesto y cobertura antes de invocar FFmpeg)
 node kit/encode.js --project projects/mi-video --ext png
 
-# 8. QC estricto (exit != 0 si frames/duración/loudness/true peak fallan)
+# 9. Audio final sobre el master existente (sin re-render)
+node kit/mux-audio.js --project projects/mi-video
+
+# 10. QC estricto (exit != 0 si frames/duración/loudness/true peak fallan)
 node kit/qc.js --project projects/mi-video --strict
 ```
 
@@ -68,10 +73,10 @@ node kit/qc.js --project projects/mi-video --strict
 - `--draft` equivale a `--scale 0.5`: salida 540×960 con layout 1080×1920 intacto.
 - Los contact sheets se capturan siempre a 540×960.
 - El master final se renderiza a resolución completa solo después de la aprobación.
-- Determinismo sin PNGs:
+- Determinismo sin PNGs, solo a pedido o ante sospecha:
 
 ```powershell
-node kit/check-determinism.js --project projects/mi-video --samples 750
+node kit/check-determinism.js --project projects/mi-video --samples 120
 ```
 
 - **Telemetría:** render, contact, check-determinism, encode y qc dejan una línea JSON por corrida en `renders/runs.jsonl` (tiempos por fase —launch, page ready, evaluate, screenshot—, frames cacheados/renderizados, encode fps, pasadas QC). Compará medianas de 3 corridas, no muestras sueltas.
@@ -128,21 +133,22 @@ node kit/lint-scenes.js
 
 ## Audio
 
-El diseño sonoro tiene su propio flujo obligatorio en `docs/SOUND_WORKFLOW.md`: fuentes con licencia, manifiesto, 2–3 mezclas completas, soundboard offline y validación.
+El diseño sonoro tiene su propio flujo obligatorio en `docs/SOUND_WORKFLOW.md`: muestras reales con licencia, 8–25 recursos, 3–5 mezclas completas y validación. Sin soundboard salvo pedido explícito.
 
 Cada proyecto nace con:
 
 ```
 audio/sources/  candidates/  selected/  mixes/  licenses/
-audio/soundboard.json
+audio/audio-manifest.json
 audio/SOUND_MANIFEST.md
-lib/soundboard.html
-lib/soundboard.js
 ```
 
 ```powershell
 node kit/audio.js --project projects/mi-video --strict
+node kit/mux-audio.js --project projects/mi-video
 ```
+
+`mux-audio.js` integra el WAV ganador al MP4 con `-c:v copy`, sin re-renderizar.
 
 ## Blender
 

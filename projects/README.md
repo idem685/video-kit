@@ -7,7 +7,7 @@ Un video por carpeta.
 
 Ambos nacen sin metadatos ni HUD: sirven como referencia de lo que se espera.
 
-Cada proyecto incluye `audio/` con `sources/`, `candidates/`, `selected/`, `mixes/`, `licenses/`, `soundboard.json`, `SOUND_MANIFEST.md` y `lib/soundboard.html` + `soundboard.js`.
+Cada proyecto incluye `audio/` con `sources/`, `candidates/`, `selected/`, `mixes/`, `licenses/`, `audio-manifest.json` y `SOUND_MANIFEST.md`. El soundboard es opcional y solo se agrega si se pide.
 
 Los ejemplos se pueden borrar cuando ya no sirvan. Sus `renders/` están ignorados por git.
 
