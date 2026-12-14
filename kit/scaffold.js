@@ -30,7 +30,10 @@ const title = arg('title', slug.replace(/[-_]+/g, ' '));
 const accent = arg('accent', '#E11D2E');
 const force = flag('force', false);
 
-const projectsDir = path.join(KIT_ROOT, 'projects');
+const projectsDirArg = arg('out', 'projects');
+const projectsDir = path.isAbsolute(projectsDirArg)
+  ? path.resolve(projectsDirArg)
+  : path.resolve(KIT_ROOT, projectsDirArg);
 const target = path.join(projectsDir, slug);
 if (fs.existsSync(target) && !force) {
   console.error(`Ya existe ${target}. Usá --force para sobrescribir la escena y el project.json.`);
@@ -69,6 +72,10 @@ const config = {
   accent,
   scene: 'scene/index.html',
   timeline: null,
+  // Elementos compartidos: se editan acá una vez y se reutilizan con data-el.
+  elements: {
+    main_title: { type: 'text', value: String(title).toUpperCase() }
+  },
   content: {
     kicker: '',
     subtitle: '',
@@ -107,32 +114,91 @@ fs.writeFileSync(path.join(target, 'PROJECT.md'),
   [
     `# PROJECT — ${title}`,
     '',
+    '**Pieza / objetivo:** ...',
+    '**Audiencia:** ...',
     `**Duración:** ${duration} s · **FPS:** ${fps} · **Formato:** ${width}×${height}`,
     `**Master:** \`renders/entrega/${slug}.mp4\``,
+    '**Fuente editorial:** `production-brief.md` (si existe) / —',
     '',
-    '## Tiempos',
+    '## Concepto y guion',
+    '',
+    '- ...',
     '',
     '| TC | Frames | Escena |',
     '|---|---|---|',
     `| 00:00–${duration} s | 0–${totalFrames - 1} | Apertura / completar |`,
     '',
-    '## Decisiones visuales',
+    '## Dirección de arte',
+    '',
+    '- Paleta:',
+    '- Tipografía:',
+    '- Recursos gráficos y tratamiento de imagen:',
+    '- Referencias visuales:',
+    '',
+    '## Decisiones creativas',
+    '',
+    '### Aprobadas',
     '',
     '- ...',
+    '',
+    '### Pendientes',
+    '',
+    '- ...',
+    '',
+    '### Descartadas',
+    '',
+    '- ...',
+    '',
+    '### Cambios solicitados',
+    '',
+    '- ...',
+    '',
+    '## Intención de movimiento por plano',
+    '',
+    'La composición se aprueba en el contact sheet; el movimiento y el timing se implementan en el draft.',
+    '',
+    '| Plano | Intención de movimiento (desplazamientos, zooms, entradas/salidas, parallax, revelados, transiciones) |',
+    '|---|---|',
+    '| 01 | ... |',
+    '',
+    '## Elementos compartidos',
+    '',
+    '`project.json → elements`: textos e imágenes reutilizables (rutas de imagen relativas a la raíz del proyecto). En la escena se referencian con `data-el="id"`; en subtítulos, `{ "el": "id" }`.',
+    '',
+    '## Assets disponibles',
+    '',
+    '| Asset | Origen / licencia | Uso |',
+    '|---|---|---|',
+    '| — | — | — |',
     '',
     '## Audio',
     '',
-    '| Muestra | Fuente | Licencia | Frame |',
+    '- Procedimiento aplicado: completo (`docs/SOUND_WORKFLOW.md`) / simplificado solo locución provista (§11)',
+    '- Controles ejecutados y resultados: ...',
+    '- Controles que no aplican: ...',
+    '',
+    '| Muestra / mezcla | Fuente | Licencia / estado | Frame |',
     '|---|---|---|---|',
     '| — | — | — | — |',
     '',
-    'Registro completo: `audio/audio-manifest.json`. El manifiesto legal se genera con `node kit/audio.js` en `audio/SOUND_MANIFEST.md`.',
+    'El registro generado vive en `audio/SOUND_MANIFEST.md`; los datos en `audio/audio-manifest.json`.',
     '',
-    '## Estado',
+    '## Restricciones particulares',
     '',
     '- ...',
     '',
-    '> Documento único del proyecto. No crear reportes separados por etapa.',
+    '## Estado creativo y próximo paso',
+    '',
+    '- Etapa creativa actual: ...',
+    '- Próximo paso previsto: ...',
+    '',
+    '## Estado técnico (no duplicar acá)',
+    '',
+    `- Aprobaciones vigentes: \`node kit/approve.js --project projects/${slug} --stage contact --check\` y \`--stage draft --check\`.`,
+    '- Registros: `renders/.approval.json`, `renders/frames/**/.render_manifest.json`, `renders/entrega/.encodes.json`, `renders/qc/`.',
+    '- Cómo reconstruir el estado: `docs/GUIA.md` §11.',
+    '',
+    '> Documento único del proyecto. No crear reportes separados por etapa ni duplicar estado técnico.',
     ''
   ].join('\n')
 );
@@ -142,16 +208,25 @@ fs.writeFileSync(path.join(target, 'audio', 'audio-manifest.json'),
 
 console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
-console.log('\nSiguiente (flujo recomendado):');
+console.log('\nFlujo obligatorio (4 etapas, con aprobación humana entre medio):');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))} y PROJECT.md`);
-console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md, cargá 8-25 muestras en audio/audio-manifest.json`);
-console.log(`     y generá 3-5 mezclas en audio/mixes/. Luego: node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
-console.log(`  3. node kit/lint-scenes.js`);
-console.log(`  4. node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  5. Aprobación humana de la dirección visual.`);
-console.log(`  6. Si hay que validar movimiento: node kit/render.js --project ${path.relative(process.cwd(), target)} --draft --format jpeg`);
-console.log(`  7. Master: node kit/render.js --project ${path.relative(process.cwd(), target)} --format png`);
-console.log(`  8. node kit/encode.js --project ${path.relative(process.cwd(), target)} --ext png`);
-console.log(`  9. Audio final: node kit/mux-audio.js --project ${path.relative(process.cwd(), target)}`);
-console.log(` 10. node kit/qc.js --project ${path.relative(process.cwd(), target)}`);
+console.log('     Textos/imágenes reutilizables: project.json → elements y data-el en la escena (ver docs/GUIA.md).');
+console.log('     (exploración libre: node kit/render.js --project ... --profile explore --from X --to Y --scale 0.25)');
+console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md (flujo completo, o procedimiento simplificado §11 si solo hay locución provista)`);
+console.log(`     Luego: node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict   (o sin --strict en el procedimiento simplificado)`);
+console.log(`  3. node kit/lint-scenes.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  4. Contact sheet: node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
+console.log('     Etapa de composición: dirección de arte estática sobre la escena final, sin animaciones complejas.');
+console.log('     Documentá la intención de movimiento por plano en PROJECT.md.');
+console.log('     Mostralo al usuario y pedí aprobación explícita de la dirección visual. NO sigas sin ella.');
+console.log(`     Con el OK: node kit/approve.js --project ${path.relative(process.cwd(), target)} --stage contact`);
+console.log(`  5. Draft completo: node kit/render.js --project ${path.relative(process.cwd(), target)} --profile draft --format jpeg`);
+console.log('     Etapa de movimiento: animaciones, transiciones y timing sobre las composiciones aprobadas.');
+console.log(`     Encode de revisión: node kit/encode.js --project ${path.relative(process.cwd(), target)} --profile draft --ext jpg`);
+console.log('     Mostralo al usuario y pedí aprobación explícita del resultado audiovisual. NO sigas sin ella.');
+console.log(`     Con el OK: node kit/approve.js --project ${path.relative(process.cwd(), target)} --stage draft`);
+console.log(`  6. Master: node kit/render.js --project ${path.relative(process.cwd(), target)} --profile master`);
+console.log(`     node kit/encode.js --project ${path.relative(process.cwd(), target)} --profile master --ext png`);
+console.log(`  7. Audio final sobre el master existente (sin re-render): node kit/mux-audio.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  8. node kit/qc.js --project ${path.relative(process.cwd(), target)}   (QC rápido, < 1 s; --strict sólo para lotes)`);
 console.log('  Determinismo: solo a pedido o ante sospecha, con --samples.');

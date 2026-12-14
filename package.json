@@ -7,16 +7,20 @@
     "new": "node kit/scaffold.js",
     "render": "node kit/render.js",
     "contact": "node kit/contact.js",
+    "approve": "node kit/approve.js",
     "encode": "node kit/encode.js",
+    "encode:draft": "node kit/encode.js --profile draft",
+    "encode:master": "node kit/encode.js --profile master",
     "qc": "node kit/qc.js",
     "doctor": "node kit/doctor.js",
     "lint": "node kit/lint-scenes.js",
     "audio": "node kit/audio.js",
-    "render:draft": "node kit/render.js --draft --format jpeg",
+    "render:draft": "node kit/render.js --profile draft --format jpeg",
+    "render:full": "node kit/render.js --profile master",
     "qc:strict": "node kit/qc.js --strict",
-    "render:full": "node kit/render.js",
     "check:determinism": "node kit/check-determinism.js",
-    "mux": "node kit/mux-audio.js"
+    "mux": "node kit/mux-audio.js",
+    "test": "node --test"
   },
   "dependencies": {
     "puppeteer-core": "^24.0.0"

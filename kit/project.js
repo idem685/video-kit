@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { fingerprintElements } = require('./elements');
 
 const KIT_ROOT = path.resolve(__dirname, '..');
 
@@ -118,7 +119,7 @@ function hashScene(sceneDir) {
 // window.__PROJECT__ (el kit inyecta la config completa), así que se incluye.
 // Ojo con `name`: la escena starter lo usa como fallback del título
 // (`cfg.title || cfg.name`), por eso NO se excluye.
-const NON_VISUAL_KEYS = new Set(['audio', 'approval_frames', 'paths', 'outputs', 'tools', 'browser']);
+const NON_VISUAL_KEYS = new Set(['audio', 'approval_frames', 'paths', 'outputs', 'tools', 'browser', 'elements']);
 
 function visualConfig(config) {
   const out = {};
@@ -166,12 +167,18 @@ function computeHashes(project, params = {}) {
   const scale = params.scale !== undefined ? params.scale : 1;
   const format = params.format === 'jpg' ? 'jpeg' : (params.format || 'png');
   const quality = format === 'jpeg' ? (params.quality !== undefined ? params.quality : 95) : null;
-  const visualHash = sha1Of([
+  const visualHashParts = [
     fingerprintDir(project.sceneDir),
     fingerprintDir(project.assetsDir),
     JSON.stringify(visualConfig(project.config)),
     JSON.stringify(project.timeline || null)
-  ]);
+  ];
+  // elements se integra explícitamente (no depende de NON_VISUAL_KEYS):
+  // textos, rutas normalizadas, alt y contenido de cada imagen. Si el proyecto
+  // no declara elements, no se agrega nada y el hash queda idéntico al anterior.
+  const elementsFingerprint = fingerprintElements(project.dir, project.config);
+  if (elementsFingerprint) visualHashParts.push(`elements=${elementsFingerprint}`);
+  const visualHash = sha1Of(visualHashParts);
   const configHash = sha1Of([JSON.stringify(project.config || {})]);
   const outputWidth = Math.round(project.width * scale);
   const outputHeight = Math.round(project.height * scale);

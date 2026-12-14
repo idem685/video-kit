@@ -14,6 +14,16 @@
  *   los saltos de línea y las zonas seguras son idénticos al render final.
  *   La salida va a renders/frames/draft_<ancho>x<alto> si no se pasa --out.
  *
+ * Perfiles y gates:
+ *   --profile draft    resolución de revisión (scale < 1). Requiere aprobación
+ *                      vigente de la etapa contact.
+ *   --profile master   resolución nativa (scale 1, png, dir final). Requiere
+ *                      aprobación vigente del draft.
+ *   --profile explore  frames sueltos a escala reducida, sin gate y nunca
+ *                      encodeables como draft/master.
+ *   Sin --profile se infiere de scale/formato/salida; si hay ambigüedad se
+ *   aborta. No hay --force: no se puede saltear una aprobación.
+ *
  * Caché (O2/O3):
  *   - La identidad de los frames es el render_key (visual_hash + parámetros
  *     de captura). Un frame solo se reutiliza si está en el manifiesto, el
@@ -44,8 +54,11 @@ const { pathToFileURL } = require('url');
 const {
   arg, flag, loadProject, computeHashes, rendererId, browserPath, startRun, median, BROWSER_ARGS
 } = require('./project');
+const approval = require('./approval');
+const elements = require('./elements');
 
 const project = loadProject();
+const explicitProfile = arg('profile', null);
 const from = Math.max(0, parseInt(arg('from', '0'), 10));
 const to = Math.min(project.frames, parseInt(arg('to', String(project.frames)), 10));
 const format = arg('format', 'png') === 'jpg' ? 'jpeg' : arg('format', 'png');
@@ -56,13 +69,14 @@ const quality = parseInt(arg('quality', '95'), 10);
 const workers = Math.max(1, parseInt(arg('workers', '1'), 10));
 const useCache = flag('cache', true);
 const draft = flag('draft', false);
-const rawScale = parseFloat(arg('scale', draft ? '0.5' : '1'));
+const defaultScale = draft || explicitProfile === 'draft' || explicitProfile === 'explore' ? '0.5' : '1';
+const rawScale = parseFloat(arg('scale', defaultScale));
 const scale = Number.isFinite(rawScale) ? Math.max(0.1, Math.min(1, rawScale)) : 1;
 const outputWidth = Math.round(project.width * scale);
 const outputHeight = Math.round(project.height * scale);
 const defaultOut = scale === 1
   ? project.outDir
-  : path.join(project.outDir, `draft_${outputWidth}x${outputHeight}`);
+  : path.join(project.outDir, `${explicitProfile === 'explore' ? 'explore' : 'draft'}_${outputWidth}x${outputHeight}`);
 const explicitOut = arg('out', null);
 const outDir = path.resolve(project.dir, arg('out', defaultOut));
 if (scale < 1 && explicitOut && outDir === path.resolve(project.outDir)) {
@@ -78,20 +92,41 @@ function frameName(n) {
 async function main() {
   if (from >= to) throw new Error('Rango inválido: --from debe ser menor que --to.');
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
-  fs.mkdirSync(outDir, { recursive: true });
 
+  const profile = approval.resolveRenderProfile(project, {
+    explicit: explicitProfile,
+    scale,
+    format,
+    outDir
+  });
+  const hashes = computeHashes(project, { scale, format, quality });
   const run = startRun(project, 'render', {
     frames_total: project.frames,
     workers,
     scale,
     format
   });
-  const hashes = computeHashes(project, { scale, format, quality });
   run.set({
     visual_hash: hashes.visual_hash,
     config_hash: hashes.config_hash,
     render_key: hashes.render_key
   });
+
+  // Gate de aprobación humana: se evalúa antes de crear directorios o lanzar
+  // el navegador. Si falta o caducó, no se genera ni un frame.
+  const gate = approval.checkRenderGate(project, profile);
+  if (!gate.ok) {
+    run.finish('blocked', { exit_code: 1, error: gate.message });
+    console.error(`\nGATE ${String(gate.blockedBy || gate.stage || profile).toUpperCase()} — render bloqueado`);
+    console.error(gate.message);
+    process.exit(1);
+  }
+  console.log(`Perfil: ${profile}${profile === 'master' ? ' (resolución nativa)' : profile === 'draft' ? ' (resolución de revisión)' : ''}`);
+
+  // Valida elements/rutas de imagen/subtítulos antes de crear directorios o lanzar el navegador.
+  const sceneData = elements.browserPayload(project);
+
+  fs.mkdirSync(outDir, { recursive: true });
 
   // Limpieza de temporales de frames de corridas anteriores cortadas.
   for (const name of fs.readdirSync(outDir)) {
@@ -116,6 +151,7 @@ async function main() {
       visual_hash: hashes.visual_hash,
       config_hash: hashes.config_hash,
       render_key: hashes.render_key,
+      profile,
       renderer_id: rendererId(project),
       format,
       quality: format === 'jpeg' ? quality : null,
@@ -189,12 +225,10 @@ async function main() {
         if (!chunk.length) return;
         const page = await browser.newPage();
         await page.setViewport({ width: project.width, height: project.height, deviceScaleFactor: scale });
-        await page.evaluateOnNewDocument((config, timeline) => {
-          window.__PROJECT__ = config;
-          window.__TIMELINE__ = timeline;
-        }, project.config, project.timeline);
+        await elements.attachSceneData(page, project, sceneData);
         const tReady = performance.now();
         await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
+        await elements.waitSceneElements(page);
         await page.waitForFunction('window.__ready === true', { timeout: 30000 });
         await page.evaluate(() => document.fonts.ready);
         const readyMs = Math.round(performance.now() - tReady);

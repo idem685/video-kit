@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { KIT_ROOT, arg } = require('./project');
+const { validateElements, resolveTimeline, NON_TEXT_TAGS } = require('./elements');
 
 function resolveProjectDir(value) {
   const candidates = [
@@ -111,10 +112,118 @@ function contentStrings(projectFile) {
     push(`content.${key}`, content[key]);
   }
   for (const [i, line] of (content.lines || []).entries()) push(`content.lines[${i}]`, line);
+  const elements = config.elements;
+  if (elements && typeof elements === 'object' && !Array.isArray(elements)) {
+    for (const [id, def] of Object.entries(elements)) {
+      if (def && def.type === 'text') push(`elements.${id}.value`, def.value);
+    }
+  }
   return values;
 }
 
+function lineAt(text, index) {
+  return text.slice(0, index).split(/\r?\n/).length;
+}
+
+function validateProjectElements(projectFile, warnings) {
+  const projectDir = path.dirname(projectFile);
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(projectFile, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return; // el lint editorial ya reporta el proyecto; acá solo elements
+  }
+  const validation = validateElements(projectDir, config);
+  for (const error of validation.errors) {
+    errors.push({ file: projectFile, line: 0, label: `elements: ${error.where}: ${error.message}` });
+  }
+
+  // Timeline: referencias de subtítulos { "el": "<id>" }.
+  const timelinePath = path.resolve(projectDir, config.timeline || 'timeline.json');
+  let timeline = null;
+  if (fs.existsSync(timelinePath)) {
+    try {
+      timeline = JSON.parse(fs.readFileSync(timelinePath, 'utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      errors.push({ file: timelinePath, line: 0, label: 'timeline: JSON inválido.' });
+    }
+  }
+  if (timeline) {
+    const resolved = resolveTimeline(timeline, validation.registry);
+    for (const error of resolved.errors) {
+      errors.push({ file: timelinePath, line: 0, label: `elements: ${error.where}: ${error.message}` });
+    }
+  }
+
+  // Escena: referencias data-el y compatibilidad con el tipo declarado.
+  const scenePath = path.resolve(projectDir, config.scene || 'scene/index.html');
+  const usedIds = new Set();
+  const sceneHaystack = [];
+  if (timeline) {
+    for (const cue of (timeline.subtitles || [])) {
+      for (const line of (cue && cue.lines) || []) {
+        if (line && typeof line === 'object' && typeof line.el === 'string') usedIds.add(line.el);
+      }
+    }
+    sceneHaystack.push(JSON.stringify(timeline));
+  }
+  if (fs.existsSync(scenePath)) {
+    const html = fs.readFileSync(scenePath, 'utf8');
+    sceneHaystack.push(html);
+    // JS/CSS de la escena también cuentan como uso (window.__ELEMENTS__).
+    for (const entry of fs.readdirSync(path.dirname(scenePath), { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      if (!/\.(js|css|mjs)$/i.test(entry.name)) continue;
+      try { sceneHaystack.push(fs.readFileSync(path.join(path.dirname(scenePath), entry.name), 'utf8')); } catch {}
+    }
+    const raw = (config.elements && typeof config.elements === 'object' && !Array.isArray(config.elements)) ? config.elements : {};
+    const tagRe = /<([a-zA-Z][\w-]*)\b([^>]*?)\bdata-el\s*=\s*(["'])([^"']+)\3([^>]*)>/g;
+    let match;
+    while ((match = tagRe.exec(html)) !== null) {
+      const tag = match[1].toLowerCase();
+      const id = match[4];
+      const line = lineAt(html, match.index);
+      usedIds.add(id);
+      if (!Object.prototype.hasOwnProperty.call(raw, id)) {
+        errors.push({ file: scenePath, line, label: `data-el="${id}": no existe en project.json → elements.` });
+        continue;
+      }
+      const def = raw[id];
+      const type = def && def.type;
+      if (type === 'image') {
+        if (tag !== 'img') {
+          errors.push({ file: scenePath, line, label: `data-el="${id}": es de tipo image y apunta a <${tag}>; tiene que ser <img>.` });
+        }
+      } else if (type === 'text') {
+        if (NON_TEXT_TAGS.has(tag.toUpperCase())) {
+          errors.push({ file: scenePath, line, label: `data-el="${id}": es de tipo text y apunta a <${tag}>; usá un elemento de texto.` });
+        } else {
+          const openEnd = match.index + match[0].length;
+          const closeIdx = html.toLowerCase().indexOf(`</${tag}`, openEnd);
+          if (closeIdx >= 0) {
+            const inner = html.slice(openEnd, closeIdx).replace(/<!--[\s\S]*?-->/g, '');
+            if (/<[a-zA-Z][^>]*>/.test(inner)) {
+              errors.push({ file: scenePath, line, label: `data-el="${id}": es de tipo text y <${tag}> contiene hijos HTML; usá un nodo de solo texto.` });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Elementos declarados pero no referenciados en ningún lado: advertencia, no error.
+  const haystack = sceneHaystack.join('\n');
+  for (const id of Object.keys(validation.registry)) {
+    if (usedIds.has(id)) continue;
+    const re = new RegExp(`\\b${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+    if (!re.test(haystack)) {
+      warnings.push({ file: projectFile, line: 0, label: `elements.${id}: declarado pero no utilizado.` });
+    }
+  }
+}
+
 const errors = [];
+const warnings = [];
 const files = roots.flatMap(root => fs.existsSync(root) ? walk(root) : []);
 
 for (const file of files) {
@@ -148,6 +257,7 @@ for (const file of projectFiles) {
       }
     }
   }
+  validateProjectElements(file, warnings);
 }
 
 console.log(`Lint editorial — ${files.length} escena(s) y ${projectFiles.length} project.json\n`);
@@ -159,6 +269,14 @@ if (errors.length) {
   }
   console.log(`\n${errors.length} problema(s). Corregí antes de renderizar.`);
   process.exit(1);
+}
+
+if (warnings.length) {
+  for (const warning of warnings) {
+    const location = path.relative(KIT_ROOT, warning.file) + (warning.line ? `:${warning.line}` : '');
+    console.log(`  AVISO ${location}  ${warning.label}`);
+  }
+  console.log('');
 }
 
 console.log('  OK: sin metadatos de producción, micro-textos ni etiquetas de relleno.');

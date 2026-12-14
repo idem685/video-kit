@@ -1,33 +1,66 @@
 #!/usr/bin/env node
 /**
- * Encode de frames a MP4, con validación previa obligatoria (O4).
+ * encode.js — encode de frames a MP4, con validación previa y gates de aprobación.
  *
  * Uso:
- *   node kit/encode.js --project projects/mi-video
+ *   node kit/encode.js --project projects/mi-video --profile draft
+ *   node kit/encode.js --project projects/mi-video --profile master
  *   node kit/encode.js --project projects/mi-video --ext jpg
- *   node kit/encode.js --project projects/mi-video --out renders/entrega/otro.mp4
  *
- * Antes de invocar FFmpeg se verifica, contra el manifiesto del directorio
- * de frames:
- *   - que el manifiesto exista y sea del formato actual (con render_key);
- *   - que visual_hash y render_key coincidan con el proyecto actual
- *     recalculados para el perfil del manifiesto (scale/formato/calidad);
- *   - que el formato del manifiesto corresponda al --ext solicitado;
- *   - que estén presentes los frames 0..total_frames-1, registrados en el
- *     manifiesto, con tamaño > 0 y dimensiones de cabecera acordes.
- * Cualquier discrepancia aborta con exit 1 sin invocar FFmpeg: nunca se
- * encodean frames mezclados, incompletos o de una versión anterior.
+ * Perfiles:
+ *   draft  — MP4 de revisión (frames con scale < 1). Requiere aprobación
+ *            vigente de contact (la necesaria para poder generar el draft que
+ *            el usuario va a revisar). Su salida por defecto es
+ *            renders/entrega/<slug>_draft_<w>x<h>.mp4 y nunca el master.
+ *   master — MP4 final (frames nativos). Requiere aprobación vigente del draft.
+ *   Sin --profile se infiere del manifiesto de frames; si es ambiguo se aborta.
  *
- * Toma el audio de project.json (audio.mix) si existe. Si no, genera video mudo.
+ * Validación previa (sin excepciones: mensajes claros y exit 1):
+ *   - manifiesto presente y del formato actual (con render_key);
+ *   - visual_hash y render_key coinciden con el proyecto actual;
+ *   - formato del manifiesto == --ext;
+ *   - frames 0..total_frames-1 registrados, presentes, con tamaño > 0 y
+ *     dimensiones de cabecera acordes.
+ *
+ * Después de encodear escribe un registro del artefacto
+ * (renders/entrega/.encodes.json + <salida>.encode.json) con identidad de
+ * frames, mezcla, parámetros y sha1 del MP4: es lo que approve.js exige para
+ * aprobar el draft y lo que encode master cruza antes de producir el final.
  */
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { arg, loadProject, computeHashes, findFfmpeg, startRun } = require('./project');
+const approval = require('./approval');
 
 const project = loadProject();
 const ext = String(arg('ext', 'png')).toLowerCase().replace('jpeg', 'jpg');
-const framesDir = path.resolve(project.dir, arg('frames', project.outDir));
+const explicitProfile = arg('profile', null);
+let framesDir = path.resolve(project.dir, arg('frames', project.outDir));
+
+// Si no se indicó --frames: con --profile draft se usa el draft más reciente;
+// con --profile master, siempre el directorio nativo; sin perfil explícito se
+// prefiere el nativo y, si no tiene manifiesto, el draft más reciente.
+if (!arg('frames', null)) {
+  const nativeManifest = path.join(framesDir, '.render_manifest.json');
+  const candidates = approval.draftCandidates(project)
+    .map(dir => {
+      const manifestPath = path.join(dir, '.render_manifest.json');
+      let manifest = null;
+      try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
+      return { dir, manifestPath, manifest };
+    })
+    .filter(item => item.manifest
+      && fs.existsSync(item.manifestPath)
+      && approval.inferManifestProfile(project, item.dir, item.manifest) === approval.DRAFT)
+    .sort((a, b) => fs.statSync(b.manifestPath).mtimeMs - fs.statSync(a.manifestPath).mtimeMs);
+  if (explicitProfile === approval.DRAFT && candidates.length) {
+    framesDir = candidates[0].dir;
+  } else if (!explicitProfile && !fs.existsSync(nativeManifest) && candidates.length) {
+    framesDir = candidates[0].dir;
+  }
+}
+
 let audio = arg('audio', null);
 
 if (!audio && project.config.audio && project.config.audio.mix) {
@@ -36,9 +69,9 @@ if (!audio && project.config.audio && project.config.audio.mix) {
 }
 if (audio) audio = path.resolve(project.dir, audio);
 
-const out = path.resolve(project.dir, arg('out', project.videoPath));
 const crf = String(arg('crf', '18'));
 const preset = arg('preset', 'medium');
+const bitrate = arg('bitrate', '192k');
 const manifestPath = path.join(framesDir, '.render_manifest.json');
 
 const run = startRun(project, 'encode', {
@@ -52,7 +85,14 @@ function fail(message) {
   process.exit(1);
 }
 
-// --- Validación previa (sin excepciones: mensajes claros y exit 1) ---------
+function block(message, stage) {
+  run.finish('blocked', { exit_code: 1, error: message });
+  console.error(`\nGATE ${String(stage || 'APROBACIÓN').toUpperCase()} — encode bloqueado`);
+  console.error(message);
+  process.exit(1);
+}
+
+// --- Validación previa de frames (sin excepciones) --------------------------
 if (!fs.existsSync(framesDir)) fail(`No existe FramesDir: ${framesDir}`);
 if (!fs.existsSync(manifestPath)) {
   fail(`No existe el manifiesto ${path.relative(process.cwd(), manifestPath)}. Renderizá el proyecto antes de encodear.`);
@@ -68,11 +108,31 @@ if (!manifest.visual_hash || !manifest.render_key) {
 }
 const manifestScale = Number(manifest.scale !== undefined ? manifest.scale : 1);
 const manifestFormat = manifest.format || 'png';
+const manifestQuality = manifest.quality === null || manifest.quality === undefined ? undefined : manifest.quality;
 const hashes = computeHashes(project, {
   scale: manifestScale,
   format: manifestFormat,
-  quality: manifest.quality === null || manifest.quality === undefined ? undefined : manifest.quality
+  quality: manifestQuality
 });
+
+// --- Perfil y gates ---------------------------------------------------------
+let profile;
+try {
+  profile = approval.resolveEncodeProfile(project, {
+    explicit: arg('profile', null),
+    manifest,
+    framesDir
+  });
+} catch (error) {
+  fail(error.message);
+}
+
+const encodeInfo = approval.encodeParams(project, { crf, preset, bitrate });
+const currentAudio = approval.resolveAudio(project, audio ? path.relative(project.dir, audio) : null);
+if (currentAudio && currentAudio.missing) {
+  fail(`No existe el audio: ${currentAudio.rel}`);
+}
+
 run.set({
   visual_hash: hashes.visual_hash,
   config_hash: hashes.config_hash,
@@ -80,6 +140,10 @@ run.set({
   scale: manifestScale,
   format: manifestFormat
 });
+
+const gate = approval.checkEncodeGate(project, profile);
+if (!gate.ok) block(gate.message, gate.blockedBy || gate.stage || profile);
+
 if (manifest.visual_hash !== hashes.visual_hash) {
   fail('El contenido visual cambió desde el render (visual_hash no coincide). Re-renderizá antes de encodear.');
 }
@@ -142,6 +206,15 @@ for (let n = 0; n < project.frames; n++) {
 }
 run.set({ frames_cached: project.frames });
 if (audio && !fs.existsSync(audio)) fail(`No existe el audio: ${audio}`);
+
+// --- Salida ----------------------------------------------------------------
+const slug = project.config.name || 'video';
+const draftDefaultOut = path.join(project.deliveryDir, `${slug}_draft_${expectedW}x${expectedH}.mp4`);
+const defaultOut = profile === approval.MASTER ? project.videoPath : draftDefaultOut;
+const out = path.resolve(project.dir, arg('out', defaultOut));
+if (profile === approval.DRAFT && out === path.resolve(project.videoPath)) {
+  fail(`El encode de draft no puede escribir el master final (${project.config.outputs && project.config.outputs.video}). Usá --out distinto.`);
+}
 fs.mkdirSync(path.dirname(out), { recursive: true });
 
 // --- Encode -----------------------------------------------------------------
@@ -157,10 +230,10 @@ args.push(
   '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   '-movflags', '+faststart'
 );
-if (audio) args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest');
+if (audio) args.push('-c:a', 'aac', '-b:a', bitrate, '-ar', '48000', '-ac', '2', '-shortest');
 args.push(out);
 
-console.log(`Encode: ${path.relative(process.cwd(), framesDir)} -> ${path.relative(process.cwd(), out)}`);
+console.log(`Encode ${profile}: ${path.relative(process.cwd(), framesDir)} -> ${path.relative(process.cwd(), out)}`);
 const t0 = performance.now();
 const result = spawnSync(findFfmpeg(project), args, { stdio: 'inherit' });
 const elapsedSec = (performance.now() - t0) / 1000;
@@ -170,6 +243,38 @@ if (result.status !== 0) {
   console.error('\nFFmpeg falló. Si el MP4 está abierto en un reproductor, cerralo o usá --out con otro nombre.');
   process.exit(result.status || 1);
 }
+
+// --- Registro del artefacto (identidad de lo que se va a revisar) ----------
+const framesInfo = approval.framesIdentity(project, manifest, framesDir);
+const artifactInfo = approval.sha1File(out);
+const entry = {
+  profile,
+  out: approval.projectRel(project, out),
+  frames_dir: approval.projectRel(project, framesDir),
+  frames_render_key: manifest.render_key,
+  frames_list_hash: framesInfo.list_hash,
+  visual_hash: manifest.visual_hash,
+  audio: currentAudio
+    ? { rel: currentAudio.rel, sha1: currentAudio.sha1, bytes: currentAudio.bytes }
+    : null,
+  encode: encodeInfo,
+  artifact: {
+    sha1: artifactInfo,
+    bytes: fs.statSync(out).size,
+    width: expectedW,
+    height: expectedH,
+    duration_sec: Number(project.duration)
+  },
+  created_at: new Date().toISOString()
+};
+approval.recordEncode(project, entry);
+
 run.set({ frames_rendered: project.frames });
 run.finish('ok', { encode_fps: encodeFps });
 console.log(`Listo: ${out}`);
+if (profile === approval.DRAFT) {
+  console.log('\nMostrá este draft al usuario (con su QC) y pedile aprobación explícita del resultado audiovisual.');
+  console.log(`Después: node kit/approve.js --project ${approval.cliProjectPath(project)} --stage draft`);
+} else {
+  console.log(`QC rápido: node kit/qc.js --project ${approval.cliProjectPath(project)}`);
+}

@@ -57,7 +57,7 @@
 <div id="stage">
   <section class="act" id="open">
     <div class="kicker" id="openKicker"></div>
-    <h1 class="title" id="openTitle">TÍTULO</h1>
+    <h1 class="title" id="openTitle" data-el="main_title"></h1>
     <div class="rule" id="openRule"></div>
     <p class="subtitle" id="openSub"></p>
   </section>
@@ -94,7 +94,6 @@
     else { el.textContent = ''; el.style.display = 'none'; }
   };
 
-  document.getElementById('openTitle').textContent = text(cfg.title || cfg.name || 'TÍTULO').toUpperCase();
   setOptional('openKicker', content.kicker);
   setOptional('openSub', content.subtitle);
   setOptional('closeKicker', content.closeKicker);
@@ -117,6 +116,12 @@
   const close = document.getElementById('close');
   const openRule = document.getElementById('openRule');
   const openTitle = document.getElementById('openTitle');
+  // El título vive en project.json → elements.main_title y se hidrata por data-el.
+  // Si la escena se abre fuera del kit (sin bootstrap), se usa el fallback.
+  const sharedElements = window.__ELEMENTS__ || {};
+  if (!sharedElements.main_title) {
+    openTitle.textContent = text(cfg.title || cfg.name || 'TÍTULO').toUpperCase();
+  }
   const closeBand = document.getElementById('closeBand');
   const closeText = document.getElementById('closeText');
   const lineEls = Array.from(document.querySelectorAll('.line'));

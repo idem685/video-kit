@@ -19,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const { arg, loadProject, computeHashes, browserPath, startRun, median, BROWSER_ARGS } = require('./project');
+const elements = require('./elements');
 
 const project = loadProject();
 const from = Math.max(0, parseInt(arg('from', '0'), 10));
@@ -57,15 +58,13 @@ function shuffle(items, random) {
   return result;
 }
 
-async function openPage(browser, run) {
+async function openPage(browser, run, sceneData) {
   const page = await browser.newPage();
   await page.setViewport({ width: project.width, height: project.height, deviceScaleFactor: 1 });
-  await page.evaluateOnNewDocument((config, timeline) => {
-    window.__PROJECT__ = config;
-    window.__TIMELINE__ = timeline;
-  }, project.config, project.timeline);
+  await elements.attachSceneData(page, project, sceneData);
   const tReady = performance.now();
   await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
+  await elements.waitSceneElements(page);
   await page.waitForFunction('window.__ready === true', { timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   const readyMs = Math.round(performance.now() - tReady);
@@ -92,8 +91,8 @@ function digest(state) {
   return crypto.createHash('sha1').update(state).digest('hex');
 }
 
-async function runPass(browser, order, label, run, evalMs) {
-  const page = await openPage(browser, run);
+async function runPass(browser, order, label, run, evalMs, sceneData) {
+  const page = await openPage(browser, run, sceneData);
   const states = new Map();
   let count = 0;
   for (const frame of order) {
@@ -111,6 +110,9 @@ async function runPass(browser, order, label, run, evalMs) {
 async function main() {
   if (from >= to) throw new Error('Rango inválido: --from debe ser menor que --to.');
   if (!require('fs').existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
+
+  // Mismos datos y misma hidratación que render.js y contact.js.
+  const sceneData = elements.browserPayload(project);
 
   const frames = selectedFrames();
   const random = mulberry32(seed);
@@ -137,8 +139,8 @@ async function main() {
       args: BROWSER_ARGS
     });
     run.set({ browser_launch_ms: Math.round(performance.now() - tLaunch) });
-    sequential = await runPass(browser, frames, 'secuencial', run, evalMs);
-    randomPass = await runPass(browser, shuffled, 'aleatorio', run, evalMs);
+    sequential = await runPass(browser, frames, 'secuencial', run, evalMs, sceneData);
+    randomPass = await runPass(browser, shuffled, 'aleatorio', run, evalMs, sceneData);
   } catch (err) {
     run.finish('error', { eval_ms_median: median(evalMs), exit_code: 1, error: err.message || String(err) });
     throw err;

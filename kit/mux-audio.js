@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { arg, loadProject, findFfmpeg } = require('./project');
+const approval = require('./approval');
 
 const project = loadProject();
 const video = path.resolve(project.dir, arg('video', project.videoPath));
@@ -25,6 +26,16 @@ if (!configuredAudio && !arg('audio', null)) {
   throw new Error('Falta el audio. Pasá --audio o configurá project.json → audio.mix.');
 }
 if (!fs.existsSync(audio)) throw new Error(`No existe el audio: ${audio}`);
+
+// Gate: el mux cambia el resultado audiovisual. Sólo se permite si el draft
+// aprobado ya incluía exactamente esta mezcla. Si cambió el audio, hay que
+// re-encodear el draft y pedir una nueva aprobación explícita.
+const gate = approval.checkStage(project, approval.DRAFT, { audio: path.relative(project.dir, audio) });
+if (!gate.ok) {
+  console.error(`\nGATE DRAFT — mux bloqueado`);
+  console.error(gate.message);
+  process.exit(1);
+}
 
 const parsed = path.parse(video);
 const defaultOut = path.join(parsed.dir, `${parsed.name}_audio${parsed.ext || '.mp4'}`);

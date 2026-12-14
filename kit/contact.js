@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Contact sheet de aprobación: un frame por plano, a media resolución.
+ * contact.js — Contact sheet / styleframes: un frame por plano, a resolución de revisión.
  *
  * Uso:
  *   node kit/contact.js --project projects/mi-video
@@ -10,7 +10,13 @@
  * el layout es idéntico al final, solo cambia la resolución de salida.
  * --scale solo puede reducir; nunca supera 0.5.
  * Si project.json define approval_frames, usa esos.
+ *
  * Salida: renders/previews/plans/plan_XX_<name>.png + plan_contact_sheet.png
+ *         + .contact_manifest.json (identidad de lo revisado; lo lee approve.js)
+ *
+ * Este script es de la etapa contact: no habilita por sí solo ninguna etapa
+ * posterior. La aprobación se registra con kit/approve.js --stage contact
+ * después de que el usuario apruebe explícitamente la hoja.
  */
 const puppeteer = require('puppeteer-core');
 const path = require('path');
@@ -18,6 +24,8 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { arg, loadProject, computeHashes, browserPath, findFfmpeg, startRun, median, BROWSER_ARGS } = require('./project');
+const approval = require('./approval');
+const elements = require('./elements');
 
 const project = loadProject();
 const previewRoot = path.resolve(project.dir, arg('out', path.join(project.previewDir, 'plans')));
@@ -26,23 +34,18 @@ const scale = Math.max(0.1, Math.min(0.5, Number.isFinite(requestedScale) ? requ
 const outputWidth = Math.round(project.width * scale);
 const outputHeight = Math.round(project.height * scale);
 
-function approvalFrames() {
-  const raw = arg('frames', null);
-  if (raw) {
-    return raw.split(',').map((n, i) => ({ name: String(i + 1).padStart(2, '0'), frame: parseInt(n, 10) }));
+function contactManifestPath() {
+  return path.join(previewRoot, '.contact_manifest.json');
+}
+
+function clearPreviousArtifacts() {
+  if (!fs.existsSync(previewRoot)) return;
+  for (const name of fs.readdirSync(previewRoot)) {
+    if (/^plan_\d+_.*\.png$/.test(name) || name === 'plan_contact_sheet.png' || name.startsWith('_tmp_')) {
+      try { fs.unlinkSync(path.join(previewRoot, name)); } catch {}
+    }
   }
-  const configured = project.config.approval_frames;
-  if (Array.isArray(configured) && configured.length) {
-    return configured.map((item, i) => ({
-      name: typeof item === 'number' ? String(i + 1).padStart(2, '0') : (item.name || String(i + 1).padStart(2, '0')),
-      frame: typeof item === 'number' ? item : item.frame
-    }));
-  }
-  return [
-    { name: 'inicio', frame: 0 },
-    { name: 'medio', frame: Math.floor(project.frames / 2) },
-    { name: 'cierre', frame: project.frames - 1 }
-  ];
+  try { fs.unlinkSync(contactManifestPath()); } catch {}
 }
 
 function ffmpegSheet(files) {
@@ -67,10 +70,42 @@ function ffmpegSheet(files) {
   return sheet;
 }
 
+function writeContactManifest({ frames, files, sheet, hashes }) {
+  const plans = frames.map((item, i) => {
+    const rel = path.basename(files[i]);
+    return { name: String(item.name), frame: Number(item.frame), file: rel, sha1: approval.sha1File(files[i]) };
+  });
+  const sheetInfo = sheet ? {
+    file: path.basename(sheet),
+    sha1: approval.sha1File(sheet),
+    bytes: fs.statSync(sheet).size
+  } : null;
+  const manifest = {
+    version: 1,
+    profile: approval.CONTACT,
+    created_at: new Date().toISOString(),
+    visual_hash: hashes.visual_hash,
+    render_key: hashes.render_key,
+    scale,
+    layout: `${project.width}x${project.height}`,
+    output_width: outputWidth,
+    output_height: outputHeight,
+    frames_identity: approval.framesIdentityHash(frames),
+    plans,
+    sheet: sheetInfo
+  };
+  fs.writeFileSync(contactManifestPath(), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  return manifest;
+}
+
 async function main() {
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
   fs.mkdirSync(previewRoot, { recursive: true });
-  const frames = approvalFrames().filter(item => item.frame >= 0 && item.frame < project.frames);
+  clearPreviousArtifacts();
+  const frames = approval.approvalFrames(project, arg('frames', null));
+  if (!frames.length) throw new Error('No hay planos válidos para el contact sheet (revisá approval_frames).');
+  // Valida elements/rutas/subtítulos antes de crear archivos o lanzar el navegador.
+  const sceneData = elements.browserPayload(project);
   const run = startRun(project, 'contact', {
     frames_total: frames.length,
     workers: 1,
@@ -89,6 +124,7 @@ async function main() {
   const shotMs = [];
   let browser = null;
   let outcomeError = null;
+  let sheet = null;
   try {
     const tLaunch = performance.now();
     browser = await puppeteer.launch({
@@ -103,12 +139,10 @@ async function main() {
       height: project.height,
       deviceScaleFactor: scale
     });
-    await page.evaluateOnNewDocument((config, timeline) => {
-      window.__PROJECT__ = config;
-      window.__TIMELINE__ = timeline;
-    }, project.config, project.timeline);
+    await elements.attachSceneData(page, project, sceneData);
     const tReady = performance.now();
     await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
+    await elements.waitSceneElements(page);
     await page.waitForFunction('window.__ready === true', { timeout: 30000 });
     await page.evaluate(() => document.fonts.ready);
     run.set({ page_ready_ms: Math.round(performance.now() - tReady) });
@@ -135,10 +169,11 @@ async function main() {
     await page.close();
 
     try {
-      const sheet = ffmpegSheet(files);
+      sheet = ffmpegSheet(files);
       console.log(`\nContact sheet: ${path.relative(process.cwd(), sheet)}`);
     } catch (error) {
       console.warn(`\nNo pude armar la hoja con ffmpeg (${error.message}). Los planos individuales quedaron en ${previewRoot}.`);
+      console.warn('Sin hoja completa no se puede aprobar la etapa contact.');
     }
   } catch (err) {
     outcomeError = err;
@@ -156,7 +191,19 @@ async function main() {
     run.finish('error', { ...medians, exit_code: 1, error: outcomeError.message || String(outcomeError) });
     throw outcomeError;
   }
+  if (!sheet) {
+    run.finish('error', { ...medians, exit_code: 1, error: 'La hoja de contactos no se generó' });
+    throw new Error('La hoja de contactos no se generó: sin hoja no se puede aprobar la etapa contact.');
+  }
+  const files = frames.map((item, i) => {
+    const safeName = String(item.name).replace(/[^\w-]+/g, '_');
+    return path.join(previewRoot, `plan_${String(i + 1).padStart(2, '0')}_${safeName}.png`);
+  });
+  writeContactManifest({ frames, files, sheet, hashes });
   run.finish('ok', medians);
+  console.log(`Registro: ${path.relative(process.cwd(), contactManifestPath())}`);
+  console.log('\nMostrá la hoja al usuario y pedile aprobación explícita de la dirección visual.');
+  console.log(`Después: node kit/approve.js --project ${approval.cliProjectPath(project)} --stage contact`);
 }
 
 main().catch(err => { console.error(err.message || err); process.exit(1); });
