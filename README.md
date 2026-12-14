@@ -13,7 +13,7 @@ No es una plantilla de contenido. Es la planta de producción: cada video mantie
 - FFmpeg (en `tools/ffmpeg.exe`, en el PATH, o definido en `project.json`)
 
 ```powershell
-npm install
+pnpm install
 node kit/doctor.js
 ```
 
@@ -39,23 +39,28 @@ Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio y ca
 ## Flujo
 
 ```powershell
-# 0. Control editorial (bloqueante)
-node kit/lint-scenes.js
-
-# 1. Explorar en draft 540x960
-node kit/render.js --project projects/mi-video --draft --format jpeg
+# 1. Control editorial (bloqueante)
+node kit/lint-scenes.js --project mi-video
 
 # 2. Aprobación rápida (1 frame por plano, 540x960)
 node kit/contact.js --project projects/mi-video
 
-# 3. Master final 1080x1920 (solo después de aprobar)
+# 3. Aprobación humana de la dirección visual.
+
+# 4. Determinismo muestral (sin capturas)
+node kit/check-determinism.js --project projects/mi-video --samples 750
+
+# 5. Solo si hay que validar movimiento complejo: draft completo 540x960
+node kit/render.js --project projects/mi-video --draft --format jpeg
+
+# 6. Master final 1080x1920 (solo después de aprobar)
 node kit/render.js --project projects/mi-video --format png
 
-# 4. Encode
+# 7. Encode (valida manifiesto y cobertura antes de invocar FFmpeg)
 node kit/encode.js --project projects/mi-video --ext png
 
-# 5. QC
-node kit/qc.js --project projects/mi-video
+# 8. QC estricto (exit != 0 si frames/duración/loudness/true peak fallan)
+node kit/qc.js --project projects/mi-video --strict
 ```
 
 ## Eficiencia
@@ -68,6 +73,12 @@ node kit/qc.js --project projects/mi-video
 ```powershell
 node kit/check-determinism.js --project projects/mi-video --samples 750
 ```
+
+- **Telemetría:** render, contact, check-determinism, encode y qc dejan una línea JSON por corrida en `renders/runs.jsonl` (tiempos por fase —launch, page ready, evaluate, screenshot—, frames cacheados/renderizados, encode fps, pasadas QC). Compará medianas de 3 corridas, no muestras sueltas.
+- **Workers:** el default es `--workers 1`; en el hardware de referencia las páginas paralelas no aceleraron. Podés subirlo por CLI según la escena.
+- **Caché por `render_key`:** el manifiesto (`.render_manifest.json`) guarda `visual_hash` (scene/ + assets/ + config visual + timeline) y `render_key` (visual + scale/formato/calidad/viewport/fps/renderer). Un frame solo se reutiliza si está en el manifiesto, existe y el `render_key` coincide. Cambiar `audio.mix` o `approval_frames` no invalida frames; cambiar un archivo de `assets/` sí. El progreso se persiste frame a frame (temporal + rename + manifiesto atómico): una interrupción conserva lo confirmado y la corrida siguiente renderiza solo lo que falta. Manifiestos de versiones anteriores no se reutilizan: la primera corrida reconstruye la caché.
+- **Fingerprint de archivos:** menos de 5 MB → SHA1 del contenido; 5 MB o más → tamaño + fecha de modificación (para no releer medios enormes en cada corrida). Limitación: un archivo grande modificado conservando tamaño y mtime exactos podría no detectarse.
+- **QC estricto:** `--strict` falla (exit 1) ante frames/duración incorrectos, loudness fuera de −14 LUFS ±1.5 o true peak sobre −1,0 dBTP. Umbrales configurables por CLI (`--lufs-target`, `--lufs-tolerance`, `--true-peak-max`, `--duration-tolerance`) o en `project.json` bajo `qc`. Sin pista de audio, loudness/peak se registran como no aplicables y no fallan.
 
 ## project.json
 

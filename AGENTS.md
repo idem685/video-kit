@@ -54,7 +54,7 @@ Aun en estos casos, el texto debe ser legible (≥ 18–20 px en 1080×1920) y t
 ### 5. Aplicación y control
 
 - La plantilla `components/scene-starter/index.html` nace limpia: sin top bar, sin bottom bar, sin timecode, sin resolución, sin etiqueta de aspecto, sin barras de progreso con texto.
-- Antes de aprobar una escena, ejecutá `node kit/lint-scenes.js`. Si falla, corregí la escena o el `project.json`; no renderices.
+- Antes de aprobar una escena, ejecutá `node kit/lint-scenes.js --project <slug>` (o el escaneo global `node kit/lint-scenes.js`). Si falla, corregí la escena o el `project.json`; no renderices.
 - Si el pedido creativo “necesita” un dato en pantalla, preguntá si es narrativo. Si no lo es, no va.
 - No reemplaces la limpieza por una estética de “interfaz/HUD de software”. Un video no es un dashboard.
 
@@ -74,11 +74,11 @@ Para formato vertical 9:16 (escalar proporcionalmente en otros ratios):
 Comandos:
 
 ```powershell
-# Explorar / probar movimiento
-node kit/render.js --project projects/<slug> --draft --format jpeg
-
-# Aprobar composición
+# Aprobar composición (planos clave a 0.5x, antes de renderizar todo)
 node kit/contact.js --project projects/<slug>
+
+# Solo si hay que validar movimiento complejo: exploración en draft
+node kit/render.js --project projects/<slug> --draft --format jpeg
 
 # Recién después de la aprobación: master final
 node kit/render.js --project projects/<slug> --format png
@@ -112,6 +112,9 @@ node kit/check-determinism.js --project projects/<slug> --samples 750
 - Si la escena usa canvas/WebGL, exponer `window.__frameState()` con el estado relevante. Si no, el script hashea el HTML de `#stage` (o `body`).
 - Capturar PNG solo en los frames clave necesarios para evaluar composición.
 - Reutilizar cachés y assets ya procesados; no repetir inspecciones ya hechas.
+- **Caché e identidad visual:** el render valida `render_key` (visual_hash de `scene/` + `assets/` + config visual + timeline, más scale/formato/viewport/renderer). Cambiar `audio.mix` o `approval_frames` no invalida frames; cambiar un archivo de `assets/` sí. Manifiestos de versiones anteriores no se reutilizan: se reconstruye la caché en la primera corrida. El progreso se persiste frame a frame: interrumpir un render no pierde lo confirmado.
+- **Telemetría:** cada corrida de render/contact/check-determinism/encode/qc deja una línea JSON en `renders/runs.jsonl` (tiempos por fase: launch, page ready, evaluate, screenshot, encode fps, pasadas QC). Usala para comparar antes/después con corridas repetidas (mediana de 3), no con una sola muestra.
+- **Workers:** el default del kit es `--workers 1` (en el hardware de referencia, Ryzen 7 3700U / 7,4 GB, las páginas paralelas no aceleraron). Podés subirlo por CLI según la escena; el resultado en píxeles no cambia.
 
 ## Diseño sonoro y audio
 
@@ -172,7 +175,7 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
    - Usá `vmin` para que el layout funcione en 9:16 y 16:9.
    - Assets en `assets/capturas/`, `assets/media/`, `assets/logos/`.
    - Nada de metadatos, timecodes ni micro-textos: leé la sección de criterios editoriales.
-   - Antes de aprobar: `node kit/lint-scenes.js`. Es bloqueante.
+   - Antes de aprobar: `node kit/lint-scenes.js --project <slug>`. Es bloqueante.
 
 3.1. Si la pieza lleva audio, seguí `docs/SOUND_WORKFLOW.md` antes de aprobar:
    - cargá recursos en `audio/soundboard.json` con frame, escena, fuente y licencia;
@@ -180,15 +183,22 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
    - ejecutá `node kit/audio.js --project projects/<slug> --strict`;
    - abrí `lib/soundboard.html` y compará.
 
-4. Aprobación barata antes de renderizar todo:
+4. Lint puntual y aprobación barata antes de renderizar todo:
 
 ```powershell
+node kit/lint-scenes.js --project <slug>
 node kit/contact.js --project projects/<slug>
 ```
 
-Mostrale al usuario la hoja de contactos. No sigas sin aprobación si el pedido es visual.
+Mostrale al usuario la hoja de contactos. **Esperá la aprobación humana de la dirección visual**: no sigas sin aprobación si el pedido es visual.
 
-5. Explorar en modo draft:
+5. Determinismo muestral (sin capturas):
+
+```powershell
+node kit/check-determinism.js --project projects/<slug> --samples 750
+```
+
+6. Solo cuando sea necesario validar movimiento complejo, explorá en modo draft:
 
 ```powershell
 node kit/render.js --project projects/<slug> --draft --format jpeg
@@ -196,30 +206,30 @@ node kit/render.js --project projects/<slug> --draft --format jpeg
 
 - `--draft` = 540×960 (scale 0.5) con layout idéntico al final.
 - `jpeg` para revisión; `png` solo para master aprobado.
-- El caché saltea rangos sin cambios.
+- La caché valida `render_key` y saltea solo frames confirmados en el manifiesto.
 - No renderizar a 1080×1920 durante exploración o ajuste visual.
 
-5.1. Recién después de la aprobación, master final:
+7. Recién después de la aprobación, master final:
 
 ```powershell
 node kit/render.js --project projects/<slug> --format png
 ```
 
-- Si cambió solo el cierre, renderizá ese rango; no todo el video.
+- Si cambió solo el cierre, renderizá ese rango; no todo el video. El encode valida que el manifiesto cubra la timeline completa con el `render_key` actual.
 
-6. Encode:
+8. Encode (valida manifiesto, cobertura y dimensiones antes de invocar FFmpeg):
 
 ```powershell
 node kit/encode.js --project projects/<slug> --ext png
 ```
 
-7. QC:
+9. QC estricto:
 
 ```powershell
-node kit/qc.js --project projects/<slug>
+node kit/qc.js --project projects/<slug> --strict
 ```
 
-Verificá frames, duración, resolución, fps, loudness, true peak y MD5. Si algo no coincide con `project.json`, corregí antes de entregar.
+Verificá frames, duración, resolución, fps, loudness, true peak y MD5. En modo estricto, cualquier falla de frames/duración/loudness/true peak sale con código ≠ 0 (si no hay pista de audio, loudness se registra como no aplicable). Si algo no coincide con `project.json`, corregí antes de entregar.
 
 ## Formatos
 
@@ -242,7 +252,7 @@ Blender es proveedor de planos, no editor principal.
 - Node 20+, Edge/Chrome, FFmpeg.
 - Diagnóstico: `node kit/doctor.js`.
 - FFmpeg se busca en: `project.json` (`tools.ffmpeg`), `FFMPEG`, `tools/ffmpeg.exe`, `tools/ffmpeg.exe` del proyecto, PATH.
-- Si `npm install` no se corrió: `npm install`.
+- Si `pnpm install` no se corrió: `pnpm install`.
 
 ## Qué mirar antes de tocar
 

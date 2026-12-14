@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Render de frames por rango, con caché y workers.
+ * Render de frames por rango, con caché incremental y workers.
  *
  * Uso:
  *   node kit/render.js --project projects/mi-video --from 0 --to 240
@@ -14,6 +14,23 @@
  *   los saltos de línea y las zonas seguras son idénticos al render final.
  *   La salida va a renders/frames/draft_<ancho>x<alto> si no se pasa --out.
  *
+ * Caché (O2/O3):
+ *   - La identidad de los frames es el render_key (visual_hash + parámetros
+ *     de captura). Un frame solo se reutiliza si está en el manifiesto, el
+ *     archivo existe con tamaño > 0 y el manifiesto corresponde al
+ *     render_key actual. Existir en disco no alcanza.
+ *   - Cada frame se captura a un temporal, se renombra al destino y se
+ *     persiste el manifiesto (escritura atómica) en cada frame. Una
+ *     interrupción (SIGINT/SIGTERM o corte forzado) conserva el progreso
+ *     confirmado; la corrida siguiente re-renderiza solo lo que falta.
+ *   - Manifiestos de versiones anteriores (sin render_key) se consideran
+ *     incompatibles: no se reutiliza ningún frame de procedencia no
+ *     validable y se reconstruye la caché en la primera corrida.
+ *
+ * Telemetría (O1): una línea por corrida en renders/runs.jsonl con
+ *   browser_launch_ms, page_ready_ms, eval_ms_median y
+ *   screenshot_ms_median medidos por separado.
+ *
  * La escena debe exponer:
  *   window.__ready === true
  *   window.renderFrame(n)  // dibuja el frame n (0-based)
@@ -25,15 +42,18 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const {
-  arg, flag, loadProject, hashScene, browserPath
+  arg, flag, loadProject, computeHashes, rendererId, browserPath, startRun, median, BROWSER_ARGS
 } = require('./project');
 
 const project = loadProject();
 const from = Math.max(0, parseInt(arg('from', '0'), 10));
 const to = Math.min(project.frames, parseInt(arg('to', String(project.frames)), 10));
-const format = arg('format', 'png');
+const format = arg('format', 'png') === 'jpg' ? 'jpeg' : arg('format', 'png');
 const quality = parseInt(arg('quality', '95'), 10);
-const workers = Math.max(1, parseInt(arg('workers', '2'), 10));
+// Default 1: en el hardware de referencia (Ryzen 7 3700U, 7,4 GB RAM) las
+// páginas paralelas no aceleraron el render de la escena starter. Se puede
+// subir con --workers según la escena; los píxeles resultantes no cambian.
+const workers = Math.max(1, parseInt(arg('workers', '1'), 10));
 const useCache = flag('cache', true);
 const draft = flag('draft', false);
 const rawScale = parseFloat(arg('scale', draft ? '0.5' : '1'));
@@ -60,86 +80,182 @@ async function main() {
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
   fs.mkdirSync(outDir, { recursive: true });
 
-  const hash = require('crypto').createHash('sha1').update([
-    hashScene(project.sceneDir),
-    JSON.stringify(project.config),
-    JSON.stringify(project.timeline || null),
-    project.width, project.height, project.fps, format, quality,
-    'scale', scale, outputWidth, outputHeight
-  ].join('|')).digest('hex');
+  const run = startRun(project, 'render', {
+    frames_total: project.frames,
+    workers,
+    scale,
+    format
+  });
+  const hashes = computeHashes(project, { scale, format, quality });
+  run.set({
+    visual_hash: hashes.visual_hash,
+    config_hash: hashes.config_hash,
+    render_key: hashes.render_key
+  });
 
-  let manifest = { hash: null, frames: [] };
+  // Limpieza de temporales de frames de corridas anteriores cortadas.
+  for (const name of fs.readdirSync(outDir)) {
+    if (name.startsWith('.tmp_f_')) { try { fs.unlinkSync(path.join(outDir, name)); } catch {} }
+  }
+
+  // --- Reconstrucción de la caché desde el manifiesto ---------------------
+  let manifest = null;
   if (useCache && fs.existsSync(manifestPath)) {
     try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
   }
+  const manifestValid = !!manifest
+    && manifest.render_key === hashes.render_key
+    && manifest.visual_hash === hashes.visual_hash;
+  if (useCache && manifest && !manifestValid) {
+    console.log('Manifiesto anterior incompatible (sin render_key actual): se reconstruye la caché.');
+  }
+  const done = new Set(manifestValid && Array.isArray(manifest.frames) ? manifest.frames : []);
 
-  const existing = new Set(manifest.hash === hash ? manifest.frames : []);
-  const frames = [];
+  const persistManifest = () => {
+    const data = {
+      visual_hash: hashes.visual_hash,
+      config_hash: hashes.config_hash,
+      render_key: hashes.render_key,
+      renderer_id: rendererId(project),
+      format,
+      quality: format === 'jpeg' ? quality : null,
+      width: project.width,
+      height: project.height,
+      output_width: outputWidth,
+      output_height: outputHeight,
+      scale,
+      fps: project.fps,
+      frames: [...done].sort()
+    };
+    const tmp = `${manifestPath}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    // En Windows, rename sobre un destino abierto por otro lector puede dar
+    // EPERM transitorio: reintentar unas veces antes de declarar el error.
+    let lastErr = null;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      try { fs.renameSync(tmp, manifestPath); return; } catch (err) {
+        lastErr = err;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      }
+    }
+    throw lastErr;
+  };
+
+  const missing = [];
+  let cachedCount = 0;
   for (let f = from; f < to; f++) {
     const file = frameName(f);
-    if (!existing.has(file) || !fs.existsSync(path.join(outDir, file))) frames.push(f);
-  }
-
-  if (!frames.length) {
-    console.log(`Cache OK: ${from}-${to - 1} ya están renderizados (${hash.slice(0, 8)}).`);
-    return;
-  }
-
-  console.log(`Render ${frames.length} frames (${from}-${to - 1}) · ${workers} worker(s) · ${format}${format === 'jpeg' ? ` q${quality}` : ''} · layout ${project.width}x${project.height}@${project.fps} · salida ${outputWidth}x${outputHeight} (scale ${scale})`);
-  const browser = await puppeteer.launch({
-    executablePath: browserPath(project),
-    headless: 'new',
-    args: ['--hide-scrollbars', '--disable-gpu', '--force-color-profile=srgb', '--font-render-hinting=none']
-  });
-
-  const chunks = Array.from({ length: workers }, () => []);
-  frames.forEach((f, i) => chunks[i % workers].push(f));
-
-  async function runChunk(chunk, workerId) {
-    if (!chunk.length) return;
-    const page = await browser.newPage();
-    await page.setViewport({ width: project.width, height: project.height, deviceScaleFactor: scale });
-    await page.evaluateOnNewDocument((config, timeline) => {
-      window.__PROJECT__ = config;
-      window.__TIMELINE__ = timeline;
-    }, project.config, project.timeline);
-    await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
-    await page.waitForFunction('window.__ready === true', { timeout: 30000 });
-    await page.evaluate(() => document.fonts.ready);
-    for (const f of chunk) {
-      await page.evaluate(n => window.renderFrame(n), f);
-      await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
-      const file = path.join(outDir, frameName(f));
-      if (format === 'jpeg') {
-        await page.screenshot({ path: file, type: 'jpeg', quality });
-      } else {
-        await page.screenshot({ path: file, type: 'png' });
-      }
-      if (workerId === 0 && chunk.indexOf(f) % 100 === 0) console.log(`w${workerId} frame ${f}`);
+    const full = path.join(outDir, file);
+    let valid = false;
+    if (done.has(file) && fs.existsSync(full)) {
+      try { valid = fs.statSync(full).size > 0; } catch {}
     }
-    await page.close();
+    if (valid) cachedCount++;
+    else missing.push(f);
+  }
+  run.set({ frames_cached: cachedCount, frames_rendered: 0 });
+
+  let browser = null;
+  let signal = null;
+  let outcomeError = null;
+  const evalMs = [];
+  const shotMs = [];
+  let renderedThisRun = 0;
+
+  const onSignal = sig => {
+    if (signal) process.exit(sig === 'SIGINT' ? 130 : 143);
+    signal = sig;
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  try {
+    if (!missing.length) {
+      console.log(`Cache OK: ${from}-${to - 1} ya están renderizados (${hashes.render_key.slice(0, 8)}).`);
+    } else {
+      console.log(`Render ${missing.length} frames (${from}-${to - 1}) · ${workers} worker(s) · ${format}${format === 'jpeg' ? ` q${quality}` : ''} · layout ${project.width}x${project.height}@${project.fps} · salida ${outputWidth}x${outputHeight} (scale ${scale})`);
+      const tLaunch = performance.now();
+      browser = await puppeteer.launch({
+        executablePath: browserPath(project),
+        headless: 'new',
+        args: BROWSER_ARGS
+      });
+      run.set({ browser_launch_ms: Math.round(performance.now() - tLaunch) });
+
+      const chunks = Array.from({ length: workers }, () => []);
+      missing.forEach((f, i) => chunks[i % workers].push(f));
+
+      const runChunk = async (chunk, workerId) => {
+        if (!chunk.length) return;
+        const page = await browser.newPage();
+        await page.setViewport({ width: project.width, height: project.height, deviceScaleFactor: scale });
+        await page.evaluateOnNewDocument((config, timeline) => {
+          window.__PROJECT__ = config;
+          window.__TIMELINE__ = timeline;
+        }, project.config, project.timeline);
+        const tReady = performance.now();
+        await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
+        await page.waitForFunction('window.__ready === true', { timeout: 30000 });
+        await page.evaluate(() => document.fonts.ready);
+        const readyMs = Math.round(performance.now() - tReady);
+        run.set({ page_ready_ms: Math.max(run.page_ready_ms || 0, readyMs) });
+
+        for (const f of chunk) {
+          if (signal) break;
+          const tEval = performance.now();
+          await page.evaluate(n => window.renderFrame(n), f);
+          await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
+          evalMs.push(performance.now() - tEval);
+
+          const tShot = performance.now();
+          const tmpFile = path.join(outDir, `.tmp_f_${String(f).padStart(5, '0')}.${ext}.${process.pid}.tmp`);
+          if (format === 'jpeg') {
+            await page.screenshot({ path: tmpFile, type: 'jpeg', quality });
+          } else {
+            await page.screenshot({ path: tmpFile, type: 'png' });
+          }
+          shotMs.push(performance.now() - tShot);
+
+          fs.renameSync(tmpFile, path.join(outDir, frameName(f)));
+          done.add(frameName(f));
+          renderedThisRun++;
+          run.set({ frames_rendered: renderedThisRun });
+          persistManifest();
+          if (workerId === 0 && renderedThisRun % 100 === 0) console.log(`w${workerId} frame ${f}`);
+        }
+        await page.close();
+      };
+
+      await Promise.all(chunks.map((c, i) => runChunk(c, i)));
+    }
+  } catch (err) {
+    outcomeError = err;
+  } finally {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    if (browser) { try { await browser.close(); } catch {} }
   }
 
-  await Promise.all(chunks.map((c, i) => runChunk(c, i)));
-  await browser.close();
+  const medians = { eval_ms_median: median(evalMs), screenshot_ms_median: median(shotMs) };
+  if (signal) {
+    run.finish('interrupted', {
+      ...medians,
+      exit_code: signal === 'SIGINT' ? 130 : 143,
+      error: `Interrumpido por ${signal}; ${done.size} frame(s) confirmados en manifiesto.`
+    });
+    console.log(`Render interrumpido (${signal}): progreso confirmado en ${path.relative(process.cwd(), manifestPath)}.`);
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  }
+  if (outcomeError) {
+    run.finish('error', { ...medians, exit_code: 1, error: outcomeError.message || String(outcomeError) });
+    throw outcomeError;
+  }
 
-  const all = Array.from(new Set([
-    ...(manifest.hash === hash ? manifest.frames : []),
-    ...frames.map(frameName)
-  ]));
-  fs.writeFileSync(manifestPath, JSON.stringify({
-    hash,
-    format,
-    quality: format === 'jpeg' ? quality : null,
-    width: project.width,
-    height: project.height,
-    output_width: outputWidth,
-    output_height: outputHeight,
-    scale,
-    fps: project.fps,
-    frames: all
-  }, null, 2));
-  console.log(`OK ${frames.length} frames ${outputWidth}x${outputHeight} en ${path.relative(process.cwd(), outDir) || outDir}`);
+  persistManifest();
+  run.finish('ok', medians);
+  if (missing.length) {
+    console.log(`OK ${missing.length} frames ${outputWidth}x${outputHeight} en ${path.relative(process.cwd(), outDir) || outDir}`);
+  }
 }
 
 main().catch(err => { console.error(err.message || err); process.exit(1); });

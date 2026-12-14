@@ -18,7 +18,7 @@ const puppeteer = require('puppeteer-core');
 const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
-const { arg, loadProject, browserPath } = require('./project');
+const { arg, loadProject, computeHashes, browserPath, startRun, median, BROWSER_ARGS } = require('./project');
 
 const project = loadProject();
 const from = Math.max(0, parseInt(arg('from', '0'), 10));
@@ -57,16 +57,19 @@ function shuffle(items, random) {
   return result;
 }
 
-async function openPage(browser) {
+async function openPage(browser, run) {
   const page = await browser.newPage();
   await page.setViewport({ width: project.width, height: project.height, deviceScaleFactor: 1 });
   await page.evaluateOnNewDocument((config, timeline) => {
     window.__PROJECT__ = config;
     window.__TIMELINE__ = timeline;
   }, project.config, project.timeline);
+  const tReady = performance.now();
   await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
   await page.waitForFunction('window.__ready === true', { timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
+  const readyMs = Math.round(performance.now() - tReady);
+  if (run && run.page_ready_ms === null) run.set({ page_ready_ms: readyMs });
   return page;
 }
 
@@ -89,12 +92,14 @@ function digest(state) {
   return crypto.createHash('sha1').update(state).digest('hex');
 }
 
-async function runPass(browser, order, label) {
-  const page = await openPage(browser);
+async function runPass(browser, order, label, run, evalMs) {
+  const page = await openPage(browser, run);
   const states = new Map();
   let count = 0;
   for (const frame of order) {
+    const tEval = performance.now();
     const state = await frameState(page, frame);
+    evalMs.push(performance.now() - tEval);
     states.set(frame, digest(state));
     count++;
     if (count % 100 === 0) console.log(`  ${label}: ${count}/${order.length}`);
@@ -114,15 +119,32 @@ async function main() {
   console.log(`Determinismo — ${project.config.name}`);
   console.log(`  ${frames.length} frame(s) · ${project.width}x${project.height} · sin capturas PNG · seed ${seed}`);
 
-  const browser = await puppeteer.launch({
-    executablePath: browserPath(project),
-    headless: 'new',
-    args: ['--hide-scrollbars', '--disable-gpu', '--font-render-hinting=none']
+  const run = startRun(project, 'check-determinism', {
+    frames_total: frames.length,
+    workers: 1
   });
-
-  const sequential = await runPass(browser, frames, 'secuencial');
-  const randomPass = await runPass(browser, shuffled, 'aleatorio');
-  await browser.close();
+  const hashes = computeHashes(project, {});
+  run.set({ visual_hash: hashes.visual_hash, config_hash: hashes.config_hash });
+  const evalMs = [];
+  let browser = null;
+  let sequential;
+  let randomPass;
+  try {
+    const tLaunch = performance.now();
+    browser = await puppeteer.launch({
+      executablePath: browserPath(project),
+      headless: 'new',
+      args: BROWSER_ARGS
+    });
+    run.set({ browser_launch_ms: Math.round(performance.now() - tLaunch) });
+    sequential = await runPass(browser, frames, 'secuencial', run, evalMs);
+    randomPass = await runPass(browser, shuffled, 'aleatorio', run, evalMs);
+  } catch (err) {
+    run.finish('error', { eval_ms_median: median(evalMs), exit_code: 1, error: err.message || String(err) });
+    throw err;
+  } finally {
+    if (browser) { try { await browser.close(); } catch {} }
+  }
 
   const mismatches = frames.filter(frame => sequential.get(frame) !== randomPass.get(frame));
 
@@ -131,9 +153,15 @@ async function main() {
     for (const frame of mismatches.slice(0, 10)) {
       console.log(`   - frame ${frame}: ${sequential.get(frame)} != ${randomPass.get(frame)}`);
     }
+    run.finish('error', {
+      eval_ms_median: median(evalMs),
+      exit_code: 1,
+      error: `${mismatches.length}/${frames.length} frame(s) no deterministas`
+    });
     process.exit(1);
   }
 
+  run.finish('ok', { eval_ms_median: median(evalMs) });
   console.log(`\n  OK: ${frames.length}/${frames.length} hashes coinciden entre orden secuencial y aleatorio.`);
 }
 

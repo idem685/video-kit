@@ -12,7 +12,8 @@
     "doctor": "node kit/doctor.js",
     "lint": "node kit/lint-scenes.js",
     "audio": "node kit/audio.js",
-    "render:draft": "node kit/render.js --draft",
+    "render:draft": "node kit/render.js --draft --format jpeg",
+    "qc:strict": "node kit/qc.js --strict",
     "render:full": "node kit/render.js",
     "check:determinism": "node kit/check-determinism.js"
   },

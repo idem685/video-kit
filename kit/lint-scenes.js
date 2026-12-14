@@ -3,16 +3,39 @@
  * Lint editorial de escenas.
  *
  * Bloquea metadatos de producción en pantalla, micro-textos y etiquetas de relleno.
- * Uso: node kit/lint-scenes.js
+ * Uso:
+ *   node kit/lint-scenes.js                        escaneo global (components + projects)
+ *   node kit/lint-scenes.js --project <slug>       un solo proyecto (slug o ruta)
  */
 const fs = require('fs');
 const path = require('path');
-const { KIT_ROOT } = require('./project');
+const { KIT_ROOT, arg } = require('./project');
 
-const roots = [
-  path.join(KIT_ROOT, 'components'),
-  path.join(KIT_ROOT, 'projects')
-];
+function resolveProjectDir(value) {
+  const candidates = [
+    path.resolve(value),
+    path.join(KIT_ROOT, 'projects', value),
+    path.join(KIT_ROOT, value)
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'project.json'))) return candidate;
+  }
+  return null;
+}
+
+const projectArg = arg('project', null);
+const singleProjectDir = projectArg ? resolveProjectDir(projectArg) : null;
+if (projectArg && !singleProjectDir) {
+  console.error(`No encontré el proyecto "${projectArg}" (sin project.json).`);
+  process.exit(1);
+}
+
+const roots = singleProjectDir
+  ? [singleProjectDir]
+  : [
+      path.join(KIT_ROOT, 'components'),
+      path.join(KIT_ROOT, 'projects')
+    ];
 const TEXT_RULES = [
   { re: /\b\d{1,2}:\d{2}:\d{2}[:;]\d{2}\b/, label: 'timecode de producción' },
   { re: /\b(?:1080|1920|1280|720|3840|2160)\s*[x×]\s*\d{3,4}\b/i, label: 'resolución en pantalla' },
@@ -107,10 +130,14 @@ for (const file of files) {
 }
 
 const projectFiles = [];
-for (const entry of fs.readdirSync(path.join(KIT_ROOT, 'projects'), { withFileTypes: true })) {
-  if (!entry.isDirectory()) continue;
-  const file = path.join(KIT_ROOT, 'projects', entry.name, 'project.json');
-  if (fs.existsSync(file)) projectFiles.push(file);
+if (singleProjectDir) {
+  projectFiles.push(path.join(singleProjectDir, 'project.json'));
+} else {
+  for (const entry of fs.readdirSync(path.join(KIT_ROOT, 'projects'), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const file = path.join(KIT_ROOT, 'projects', entry.name, 'project.json');
+    if (fs.existsSync(file)) projectFiles.push(file);
+  }
 }
 
 for (const file of projectFiles) {

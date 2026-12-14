@@ -270,11 +270,13 @@ node kit/audio.js --project projects/<slug>
 
 Los `file` son relativos a `audio/`. Los frames salen de la timeline, no de segundos escritos a mano.
 
-Para validar sin generar:
+Para validar con salida de error:
 
 ```powershell
 node kit/audio.js --project projects/<slug> --strict
 ```
+
+Ojo: `--strict` **no** es un dry-run. `kit/audio.js` siempre regenera `SOUND_MANIFEST.md` y `audio/soundboard-data.js` (con y sin `--strict`); el flag solo cambia el código de salida (1 si hay pendientes). No existe modo de validación sin escritura: si necesitás validar sin tocar archivos, revisá los pendientes que imprime en consola con una corrida normal, asumiendo que el manifiesto se regenera.
 
 `--strict` falla si:
 
@@ -284,6 +286,8 @@ node kit/audio.js --project projects/<slug> --strict
 - falta frame o escena en un efecto;
 - una mezcla no es WAV 48 kHz;
 - hay menos de 2 mezclas completas.
+
+`audio.js --strict` valida registro, licencias y formato; **no** mide loudness. El loudness/true peak se verifican sobre el MP4 final con `node kit/qc.js --strict`.
 
 ---
 
@@ -307,7 +311,7 @@ node kit/audio.js --project projects/<slug> --strict
 ```
 
 13. Renderizar y encodear el video. El encode toma ese audio automáticamente.
-14. Verificar loudness y true peak en el MP4 final con `node kit/qc.js`.
+14. Verificar loudness y true peak en el MP4 final con `node kit/qc.js --strict` (objetivo −14 LUFS ±1,5 LU, true peak ≤ −1,0 dBTP; ajustable por CLI o `qc` en `project.json`).
 
 ---
 

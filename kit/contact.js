@@ -17,7 +17,7 @@ const path = require('path');
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
-const { arg, loadProject, browserPath, findFfmpeg } = require('./project');
+const { arg, loadProject, computeHashes, browserPath, findFfmpeg, startRun, median, BROWSER_ARGS } = require('./project');
 
 const project = loadProject();
 const previewRoot = path.resolve(project.dir, arg('out', path.join(project.previewDir, 'plans')));
@@ -71,54 +71,92 @@ async function main() {
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
   fs.mkdirSync(previewRoot, { recursive: true });
   const frames = approvalFrames().filter(item => item.frame >= 0 && item.frame < project.frames);
+  const run = startRun(project, 'contact', {
+    frames_total: frames.length,
+    workers: 1,
+    scale,
+    format: 'png'
+  });
+  const hashes = computeHashes(project, { scale, format: 'png' });
+  run.set({
+    visual_hash: hashes.visual_hash,
+    config_hash: hashes.config_hash,
+    render_key: hashes.render_key
+  });
   console.log(`Planos: ${frames.length} · layout ${project.width}x${project.height} · captura ${outputWidth}x${outputHeight} (scale ${scale})`);
 
-  const browser = await puppeteer.launch({
-    executablePath: browserPath(project),
-    headless: 'new',
-    args: ['--hide-scrollbars', '--disable-gpu', '--force-color-profile=srgb', '--font-render-hinting=none']
-  });
-  const page = await browser.newPage();
-  await page.setViewport({
-    width: project.width,
-    height: project.height,
-    deviceScaleFactor: scale
-  });
-  await page.evaluateOnNewDocument((config, timeline) => {
-    window.__PROJECT__ = config;
-    window.__TIMELINE__ = timeline;
-  }, project.config, project.timeline);
-  await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
-  await page.waitForFunction('window.__ready === true', { timeout: 30000 });
-  await page.evaluate(() => document.fonts.ready);
-
-  const files = [];
-  for (let i = 0; i < frames.length; i++) {
-    const item = frames[i];
-    const index = String(i + 1).padStart(2, '0');
-    const safeName = String(item.name).replace(/[^\w-]+/g, '_');
-    const target = path.join(previewRoot, `plan_${index}_${safeName}.png`);
-    const tmp = path.join(previewRoot, `_tmp_${index}.png`);
-    await page.evaluate(n => window.renderFrame(n), item.frame);
-    await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
-    await page.screenshot({ path: target, type: 'png' });
-    fs.copyFileSync(target, tmp);
-    files.push(target);
-    console.log(`${String(item.frame).padStart(5, '0')}  ${safeName}  -> ${path.basename(target)}`);
-  }
-  await page.close();
-  await browser.close();
-
+  const evalMs = [];
+  const shotMs = [];
+  let browser = null;
+  let outcomeError = null;
   try {
-    const sheet = ffmpegSheet(files);
-    console.log(`\nContact sheet: ${path.relative(process.cwd(), sheet)}`);
-  } catch (error) {
-    console.warn(`\nNo pude armar la hoja con ffmpeg (${error.message}). Los planos individuales quedaron en ${previewRoot}.`);
+    const tLaunch = performance.now();
+    browser = await puppeteer.launch({
+      executablePath: browserPath(project),
+      headless: 'new',
+      args: BROWSER_ARGS
+    });
+    run.set({ browser_launch_ms: Math.round(performance.now() - tLaunch) });
+    const page = await browser.newPage();
+    await page.setViewport({
+      width: project.width,
+      height: project.height,
+      deviceScaleFactor: scale
+    });
+    await page.evaluateOnNewDocument((config, timeline) => {
+      window.__PROJECT__ = config;
+      window.__TIMELINE__ = timeline;
+    }, project.config, project.timeline);
+    const tReady = performance.now();
+    await page.goto(pathToFileURL(project.scenePath).href, { waitUntil: 'networkidle0' });
+    await page.waitForFunction('window.__ready === true', { timeout: 30000 });
+    await page.evaluate(() => document.fonts.ready);
+    run.set({ page_ready_ms: Math.round(performance.now() - tReady) });
+
+    const files = [];
+    for (let i = 0; i < frames.length; i++) {
+      const item = frames[i];
+      const index = String(i + 1).padStart(2, '0');
+      const safeName = String(item.name).replace(/[^\w-]+/g, '_');
+      const target = path.join(previewRoot, `plan_${index}_${safeName}.png`);
+      const tmp = path.join(previewRoot, `_tmp_${index}.png`);
+      const tEval = performance.now();
+      await page.evaluate(n => window.renderFrame(n), item.frame);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
+      evalMs.push(performance.now() - tEval);
+      const tShot = performance.now();
+      await page.screenshot({ path: target, type: 'png' });
+      shotMs.push(performance.now() - tShot);
+      fs.copyFileSync(target, tmp);
+      files.push(target);
+      run.set({ frames_rendered: files.length });
+      console.log(`${String(item.frame).padStart(5, '0')}  ${safeName}  -> ${path.basename(target)}`);
+    }
+    await page.close();
+
+    try {
+      const sheet = ffmpegSheet(files);
+      console.log(`\nContact sheet: ${path.relative(process.cwd(), sheet)}`);
+    } catch (error) {
+      console.warn(`\nNo pude armar la hoja con ffmpeg (${error.message}). Los planos individuales quedaron en ${previewRoot}.`);
+    }
+  } catch (err) {
+    outcomeError = err;
   } finally {
-    for (const name of fs.readdirSync(previewRoot)) {
-      if (name.startsWith('_tmp_')) fs.unlinkSync(path.join(previewRoot, name));
+    if (browser) { try { await browser.close(); } catch {} }
+    if (fs.existsSync(previewRoot)) {
+      for (const name of fs.readdirSync(previewRoot)) {
+        if (name.startsWith('_tmp_')) { try { fs.unlinkSync(path.join(previewRoot, name)); } catch {} }
+      }
     }
   }
+
+  const medians = { eval_ms_median: median(evalMs), screenshot_ms_median: median(shotMs) };
+  if (outcomeError) {
+    run.finish('error', { ...medians, exit_code: 1, error: outcomeError.message || String(outcomeError) });
+    throw outcomeError;
+  }
+  run.finish('ok', medians);
 }
 
 main().catch(err => { console.error(err.message || err); process.exit(1); });

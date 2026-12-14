@@ -204,11 +204,17 @@ fs.writeFileSync(path.join(target, 'audio', 'SOUND_MANIFEST.md'),
 
 console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
-console.log('\nSiguiente:');
+console.log('\nSiguiente (flujo recomendado):');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))}`);
-console.log(`  2. Audio: leé docs/SOUND_WORKFLOW.md y cargá audio/soundboard.json`);
-console.log(`  3. node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
+console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md, cargá audio/soundboard.json`);
+console.log(`     y node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
+console.log(`  3. node kit/lint-scenes.js --project ${slug}`);
 console.log(`  4. node kit/contact.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  5. node kit/render.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  6. node kit/encode.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  7. node kit/qc.js --project ${path.relative(process.cwd(), target)}`);
+console.log(`  5. Aprobación humana de la dirección visual.`);
+console.log(`  6. node kit/check-determinism.js --project ${path.relative(process.cwd(), target)} --samples 750`);
+console.log(`  7. Solo si hay que validar movimiento complejo:`);
+console.log(`     node kit/render.js --project ${path.relative(process.cwd(), target)} --draft --format jpeg`);
+console.log(`  8. node kit/render.js --project ${path.relative(process.cwd(), target)} --format png`);
+console.log(`  9. node kit/encode.js --project ${path.relative(process.cwd(), target)} --ext png`);
+console.log(` 10. node kit/qc.js --project ${path.relative(process.cwd(), target)} --strict`);
+console.log('  Cada corrida deja su telemetría en renders/runs.jsonl.');

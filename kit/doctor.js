@@ -45,7 +45,7 @@ else fail.push('No encontré ffprobe. Ver tools/README.md.');
 if (fs.existsSync(path.join(KIT_ROOT, 'node_modules', 'puppeteer-core'))) {
   ok.push('puppeteer-core instalado');
 } else {
-  fail.push('Falta puppeteer-core. Ejecutá: npm install');
+  fail.push('Falta puppeteer-core. Ejecutá: pnpm install');
 }
 
 console.log('video-kit — diagnóstico\n');
