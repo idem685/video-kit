@@ -58,6 +58,61 @@ Aun en estos casos, el texto debe ser legible (≥ 18–20 px en 1080×1920) y t
 - Si el pedido creativo “necesita” un dato en pantalla, preguntá si es narrativo. Si no lo es, no va.
 - No reemplaces la limpieza por una estética de “interfaz/HUD de software”. Un video no es un dashboard.
 
+## REGLAS DE EFICIENCIA — PRODUCCIÓN AUDIOVISUAL CON AGENTES
+
+**Principio general: baja resolución para explorar, alta resolución para aprobar y producir.**
+
+### 1. Resoluciones según etapa
+
+Para formato vertical 9:16 (escalar proporcionalmente en otros ratios):
+
+- **Exploraciones, alternativas visuales, styleframes preliminares, animatics y pruebas de movimiento:** `540 × 960` (escala 0.5x).
+- **Contact sheets:** generar siempre a partir de capturas preliminares en `540 × 960`.
+- **Imágenes definitivas aprobadas y render de video final:** `1080 × 1920`.
+- Queda prohibido renderizar repetidamente PNGs a resolución completa durante etapas de exploración o ajuste visual.
+
+Comandos:
+
+```powershell
+# Explorar / probar movimiento
+node kit/render.js --project projects/<slug> --draft --format jpeg
+
+# Aprobar composición
+node kit/contact.js --project projects/<slug>
+
+# Recién después de la aprobación: master final
+node kit/render.js --project projects/<slug> --format png
+```
+
+`--draft` equivale a `--scale 0.5`. El viewport sigue siendo el del proyecto (por ejemplo 1080×1920) con `deviceScaleFactor=0.5`: fuentes, márgenes, saltos de línea y zonas seguras quedan idénticos al final. La salida va a `renders/frames/draft_540x960/`.
+
+### 2. Control estricto de iteraciones visuales
+
+- Hacer **una única pasada estructurada** de autocorrección visual por etapa, corrigiendo solo errores objetivos: legibilidad, alineación, superposición no deseada, contraste y zonas seguras.
+- Después de esa revisión, entregar al usuario y detenerse para evaluación humana. No hacer rondas subjetivas por cuenta propia.
+- Las fallas técnicas reales, errores de código o pruebas fallidas sí se resuelven antes de entregar.
+
+### 3. Documentación sin burocracia
+
+- Reutilizar las reglas del kit; no duplicarlas en cada proyecto.
+- Crear documentación específica (`STORYBOARD.md`, etc.) solo si aporta información nueva y concreta.
+- Mantenerla actualizada en lugar de regenerarla.
+- Evitar reportes separados si un resumen en consola alcanza.
+
+### 4. Pruebas técnicas eficientes (determinismo sin capturas)
+
+- Separar la validación lógica del renderizado visual.
+- **No generar capturas PNG para probar determinismo.**
+- Validar frames comparando el estado calculado o el hash del DOM/SVG/datos entre una pasada secuencial y otra aleatoria:
+
+```powershell
+node kit/check-determinism.js --project projects/<slug> --samples 750
+```
+
+- Si la escena usa canvas/WebGL, exponer `window.__frameState()` con el estado relevante. Si no, el script hashea el HTML de `#stage` (o `body`).
+- Capturar PNG solo en los frames clave necesarios para evaluar composición.
+- Reutilizar cachés y assets ya procesados; no repetir inspecciones ya hechas.
+
 ## Diseño sonoro y audio
 
 Si el pedido toca sonido —efectos, ambiente, música, locución o mezcla— es **obligatorio** leer y aplicar `docs/SOUND_WORKFLOW.md` completo.
@@ -133,15 +188,24 @@ node kit/contact.js --project projects/<slug>
 
 Mostrale al usuario la hoja de contactos. No sigas sin aprobación si el pedido es visual.
 
-5. Renderizar solo lo necesario:
+5. Explorar en modo draft:
 
 ```powershell
-node kit/render.js --project projects/<slug> --from 0 --to 300 --workers 2 --format jpeg
+node kit/render.js --project projects/<slug> --draft --format jpeg
 ```
 
-- `jpeg` para revisión; `png` para master.
+- `--draft` = 540×960 (scale 0.5) con layout idéntico al final.
+- `jpeg` para revisión; `png` solo para master aprobado.
 - El caché saltea rangos sin cambios.
-- Si cambió solo el cierre, renderizá solo el cierre.
+- No renderizar a 1080×1920 durante exploración o ajuste visual.
+
+5.1. Recién después de la aprobación, master final:
+
+```powershell
+node kit/render.js --project projects/<slug> --format png
+```
+
+- Si cambió solo el cierre, renderizá ese rango; no todo el video.
 
 6. Encode:
 

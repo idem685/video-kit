@@ -133,8 +133,23 @@
     close.style.opacity = section === close ? '1' : '0';
   }
 
+  function resetFrame() {
+    open.style.opacity = '0';
+    body.style.opacity = '0';
+    close.style.opacity = '0';
+    openRule.style.transform = 'scaleX(0)';
+    openTitle.style.transform = 'translateY(3.2vmin)';
+    closeBand.style.transform = 'scaleX(0)';
+    closeText.style.opacity = '0';
+    lineEls.forEach(el => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(2.2vmin)';
+    });
+  }
+
   window.renderFrame = function(n){
     const frame = clamp(n, 0, total - 1);
+    resetFrame();
 
     if (frame < openEnd) {
       show(open);

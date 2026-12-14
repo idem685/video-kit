@@ -84,17 +84,35 @@ O pasalos por CLI: `--frames 0,300,1499`.
 ## 4. Render por rangos
 
 ```powershell
-node kit/render.js --project projects/nombre-del-video --from 0 --to 600 --workers 2 --format jpeg
+# Exploración: 540x960
+node kit/render.js --project projects/nombre-del-video --draft --format jpeg
+
+# Master: 1080x1920 (solo aprobado)
+node kit/render.js --project projects/nombre-del-video --format png
 ```
 
+- `--draft` = `--scale 0.5`: viewport 1080×1920 con `deviceScaleFactor=0.5`, salida 540×960.
+- La salida draft va a `renders/frames/draft_540x960/` y no se mezcla con el master.
+- `--scale 0.25` permite pruebas más rápidas; `--scale 1` es el master.
 - `--format jpeg --quality 95`: más rápido, ideal para revisión.
 - `--format png`: master sin pérdida.
 - `--workers 2`: dos páginas en paralelo (más RAM).
 - `--cache false`: fuerza re-render del rango.
+- `--from` / `--to`: renderizar solo un tramo.
 
-El manifiesto `.render_manifest.json` guarda el hash de la escena + `project.json` + timeline. Si nada cambió, el rango se saltea. Si cambiás solo el cierre, renderizá solo el cierre.
+El manifiesto `.render_manifest.json` guarda el hash de la escena + `project.json` + timeline + escala. Si nada cambió, el rango se saltea. Si cambiás solo el cierre, renderizá solo el cierre.
 
-## 4.1 Sonido
+## 4.1 Determinismo
+
+No uses capturas PNG para probar determinismo. El script compara hashes de estado entre una pasada secuencial y una aleatoria:
+
+```powershell
+node kit/check-determinism.js --project projects/nombre-del-video --samples 750
+```
+
+Si la escena usa canvas/WebGL, exponé `window.__frameState()` con el estado relevante. Si no, se hashea el HTML de `#stage` (o `body`).
+
+## 4.2 Sonido
 
 Si la pieza lleva audio, aplicá `docs/SOUND_WORKFLOW.md`. En resumen:
 

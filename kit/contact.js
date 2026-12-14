@@ -6,6 +6,9 @@
  *   node kit/contact.js --project projects/mi-video
  *   node kit/contact.js --project projects/mi-video --frames 0,240,600,1260
  *
+ * Los planos se capturan a 540x960 (scale 0.5) sobre un viewport 1080x1920:
+ * el layout es idéntico al final, solo cambia la resolución de salida.
+ * --scale solo puede reducir; nunca supera 0.5.
  * Si project.json define approval_frames, usa esos.
  * Salida: renders/previews/plans/plan_XX_<name>.png + plan_contact_sheet.png
  */
@@ -18,7 +21,10 @@ const { arg, loadProject, browserPath, findFfmpeg } = require('./project');
 
 const project = loadProject();
 const previewRoot = path.resolve(project.dir, arg('out', path.join(project.previewDir, 'plans')));
-const scale = Math.max(0.1, parseFloat(arg('scale', '0.5')));
+const requestedScale = parseFloat(arg('scale', '0.5'));
+const scale = Math.max(0.1, Math.min(0.5, Number.isFinite(requestedScale) ? requestedScale : 0.5));
+const outputWidth = Math.round(project.width * scale);
+const outputHeight = Math.round(project.height * scale);
 
 function approvalFrames() {
   const raw = arg('frames', null);
@@ -65,6 +71,7 @@ async function main() {
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
   fs.mkdirSync(previewRoot, { recursive: true });
   const frames = approvalFrames().filter(item => item.frame >= 0 && item.frame < project.frames);
+  console.log(`Planos: ${frames.length} · layout ${project.width}x${project.height} · captura ${outputWidth}x${outputHeight} (scale ${scale})`);
 
   const browser = await puppeteer.launch({
     executablePath: browserPath(project),

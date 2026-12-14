@@ -42,17 +42,31 @@ Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio y ca
 # 0. Control editorial (bloqueante)
 node kit/lint-scenes.js
 
-# 1. Aprobación rápida (1 frame por plano, media resolución)
+# 1. Explorar en draft 540x960
+node kit/render.js --project projects/mi-video --draft --format jpeg
+
+# 2. Aprobación rápida (1 frame por plano, 540x960)
 node kit/contact.js --project projects/mi-video
 
-# 2. Render por rango (cachea lo que no cambió)
-node kit/render.js --project projects/mi-video --from 0 --to 300 --workers 2 --format jpeg
+# 3. Master final 1080x1920 (solo después de aprobar)
+node kit/render.js --project projects/mi-video --format png
 
-# 3. Encode
-node kit/encode.js --project projects/mi-video --ext jpg
+# 4. Encode
+node kit/encode.js --project projects/mi-video --ext png
 
-# 4. QC
+# 5. QC
 node kit/qc.js --project projects/mi-video
+```
+
+## Eficiencia
+
+- `--draft` equivale a `--scale 0.5`: salida 540×960 con layout 1080×1920 intacto.
+- Los contact sheets se capturan siempre a 540×960.
+- El master final se renderiza a resolución completa solo después de la aprobación.
+- Determinismo sin PNGs:
+
+```powershell
+node kit/check-determinism.js --project projects/mi-video --samples 750
 ```
 
 ## project.json
