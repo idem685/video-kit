@@ -1,9 +1,12 @@
 # Audio
 
-Dejá la mezcla final en `audio/mix.wav` (48 kHz, 24 bit, estéreo) y apuntala en `project.json`:
+- Guardá la mezcla final en `audio/mixes/` (WAV 48 kHz estéreo, duración exacta del video; 24 bit recomendado).
+- Apuntala en `project.json`:
 
 ```json
-"audio": { "mix": "audio/mix.wav" }
+"audio": { "mix": "audio/mixes/mix.wav" }
 ```
 
-Sin audio, el encode genera video mudo.
+- El manifiesto legal/técnico se genera con `node kit/audio.js --project projects/demo-horizontal` en `audio/SOUND_MANIFEST.md`.
+- Flujo completo de diseño sonoro y procedimiento simplificado (solo locución provista): `docs/SOUND_WORKFLOW.md`.
+- Sin `audio.mix` configurado, el encode genera video mudo.
