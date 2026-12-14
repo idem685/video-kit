@@ -43,7 +43,11 @@ const outputHeight = Math.round(project.height * scale);
 const defaultOut = scale === 1
   ? project.outDir
   : path.join(project.outDir, `draft_${outputWidth}x${outputHeight}`);
+const explicitOut = arg('out', null);
 const outDir = path.resolve(project.dir, arg('out', defaultOut));
+if (scale < 1 && explicitOut && outDir === path.resolve(project.outDir)) {
+  throw new Error('En modo draft no escribas en el directorio de frames final. Usá el default o --out distinto.');
+}
 const ext = format === 'jpeg' ? 'jpg' : 'png';
 const manifestPath = path.join(outDir, '.render_manifest.json');
 

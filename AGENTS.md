@@ -210,7 +210,7 @@ node kit/render.js --project projects/<slug> --format png
 6. Encode:
 
 ```powershell
-node kit/encode.js --project projects/<slug> --ext jpg
+node kit/encode.js --project projects/<slug> --ext png
 ```
 
 7. QC:

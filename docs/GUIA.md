@@ -141,12 +141,14 @@ node kit/audio.js --project projects/nombre-del-video --strict
 ## 5. Encode
 
 ```powershell
-node kit/encode.js --project projects/nombre-del-video --ext jpg
+node kit/encode.js --project projects/nombre-del-video --ext png
 ```
 
 Toma el audio de `project.json` (`audio.mix`) si existe. Si no, genera video mudo. Salida: `renders/entrega/<slug>.mp4`.
 
-Si el MP4 está abierto en un reproductor, Windows bloquea la escritura. Cerrá el reproductor o usá `-Out` con otro nombre.
+`--ext jpg` sirve para revisiones rápidas; el master final se encodea desde PNG.
+
+Si el MP4 está abierto en un reproductor, Windows bloquea la escritura. Cerrá el reproductor o usá `--out` con otro nombre.
 
 ## 6. QC
 
