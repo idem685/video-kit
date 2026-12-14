@@ -11,6 +11,7 @@ No es una plantilla de contenido ni un framework: cada video vive en `projects/<
 | Documento | Para qué |
 |---|---|
 | `AGENTS.md` | Contrato obligatorio y puerta de entrada: jerarquía de instrucciones, protocolo de inicio, reglas innegociables, referencia rápida. |
+| `docs/PRODUCTION_BRIEF_TEMPLATE.md` | Plantilla canónica de preproducción: guion hablado vs. textos visuales aprobados, mapa de assets, storyboard, dirección de arte y criterios de aprobación. |
 | `docs/GUIA.md` | Fuente de verdad técnica y operativa: arquitectura, comandos y flags, etapas, gates, caché/hashes, elements, QC, recuperación de estado, reglas editoriales, limitaciones. |
 | `docs/SOUND_WORKFLOW.md` | Flujo de audio: diseño sonoro completo y procedimiento simplificado para solo locución provista. |
 | `projects/<slug>/PROJECT.md` | Contexto creativo de cada producción (decisiones, pendientes, próximo paso). |
@@ -54,6 +55,8 @@ node kit/encode.js --project projects/mi-video --profile master --ext png
 node kit/qc.js --project projects/mi-video
 ```
 
+`encode --profile master` ya incorpora el audio configurado en `project.json → audio.mix`. `mux-audio.js` es solo un caso especial para re-multiplexar audio aprobado sobre un master existente (por ejemplo, un master mudo o una nueva copia); no es un paso obligatorio del flujo.
+
 Sin aprobación explícita del usuario sobre el artefacto mostrado no se avanza de etapa. Los gates son técnicos y no tienen `--force`; el detalle completo está en `docs/GUIA.md` §3–§6.
 
 ## Estructura del repo
@@ -63,13 +66,13 @@ video-kit/
   kit/            motor: render, contact, approve/approval, encode, mux, qc, audio,
                   elements, lint, check-determinism, scaffold, doctor, project
   components/     scene-starter (base de proyectos nuevos) y soundboard opcional
-  docs/           GUIA.md (operativa) y SOUND_WORKFLOW.md (audio)
+  docs/           GUIA.md (operativa), SOUND_WORKFLOW.md (audio) y PRODUCTION_BRIEF_TEMPLATE.md
   projects/       una carpeta por video (demos y producciones)
   tests/          tests de qc y elements (node --test)
   tools/          FFmpeg/FFprobe locales (no versionados)
 ```
 
-Un proyecto nuevo nace con: `project.json`, `PROJECT.md`, `scene/index.html`, `assets/{capturas,media,logos}/`, `audio/{sources,candidates,selected,mixes,licenses}/`, `audio/audio-manifest.json` y `renders/{frames,previews,entrega,qc}/`. El título compartido vive en `project.json → elements.main_title` y se referencia con `data-el="main_title"`.
+Un proyecto nuevo nace con: `project.json`, `PROJECT.md`, `scene/index.html`, `candidates/`, `assets/{capturas,media,logos}/`, `audio/{sources,candidates,selected,mixes,licenses}/`, `audio/audio-manifest.json` y `renders/{frames,previews,entrega,qc}/`. Los recursos candidatos viven en `candidates/` (fuera de `assets/`) para no invalidar `visual_hash`; en `assets/` van solo los definitivos/asignados. El título compartido vive en `project.json → elements.main_title` y se referencia con `data-el="main_title"`.
 
 ## Scripts pnpm
 

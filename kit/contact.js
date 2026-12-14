@@ -70,7 +70,7 @@ function ffmpegSheet(files) {
   return sheet;
 }
 
-function writeContactManifest({ frames, files, sheet, hashes }) {
+function writeContactManifest({ frames, files, sheet, hashes, selectionSource, configFramesIdentity }) {
   const plans = frames.map((item, i) => {
     const rel = path.basename(files[i]);
     return { name: String(item.name), frame: Number(item.frame), file: rel, sha1: approval.sha1File(files[i]) };
@@ -91,6 +91,8 @@ function writeContactManifest({ frames, files, sheet, hashes }) {
     output_width: outputWidth,
     output_height: outputHeight,
     frames_identity: approval.framesIdentityHash(frames),
+    selection_source: selectionSource,
+    config_frames_identity: configFramesIdentity,
     plans,
     sheet: sheetInfo
   };
@@ -102,7 +104,8 @@ async function main() {
   if (!fs.existsSync(project.scenePath)) throw new Error(`No existe la escena: ${project.scenePath}`);
   fs.mkdirSync(previewRoot, { recursive: true });
   clearPreviousArtifacts();
-  const frames = approval.approvalFrames(project, arg('frames', null));
+  const framesArg = arg('frames', null);
+  const frames = approval.approvalFrames(project, framesArg);
   if (!frames.length) throw new Error('No hay planos válidos para el contact sheet (revisá approval_frames).');
   // Valida elements/rutas/subtítulos antes de crear archivos o lanzar el navegador.
   const sceneData = elements.browserPayload(project);
@@ -199,7 +202,14 @@ async function main() {
     const safeName = String(item.name).replace(/[^\w-]+/g, '_');
     return path.join(previewRoot, `plan_${String(i + 1).padStart(2, '0')}_${safeName}.png`);
   });
-  writeContactManifest({ frames, files, sheet, hashes });
+  writeContactManifest({
+    frames,
+    files,
+    sheet,
+    hashes,
+    selectionSource: framesArg ? 'cli' : 'config',
+    configFramesIdentity: approval.framesIdentityHash(approval.approvalFrames(project, null))
+  });
   run.finish('ok', medians);
   console.log(`Registro: ${path.relative(process.cwd(), contactManifestPath())}`);
   console.log('\nMostrá la hoja al usuario y pedile aprobación explícita de la dirección visual.');

@@ -62,8 +62,8 @@ node kit/encode.js --project projects/<slug> --profile draft --ext jpg
 node kit/approve.js --project projects/<slug> --stage draft
 node kit/render.js --project projects/<slug> --profile master        # etapa 4
 node kit/encode.js --project projects/<slug> --profile master --ext png
-node kit/mux-audio.js --project projects/<slug>                       # si corresponde mux
 node kit/qc.js --project projects/<slug>                              # QC rápido (MP4 final nativo)
+# mux-audio.js es solo caso especial (master mudo/re-multiplexado); encode master ya incluye audio.mix
 ```
 
 - **Exploración (opcional):** `node kit/render.js --project projects/<slug> --profile explore --from X --to Y --scale 0.25`. Sin gate; sus frames nunca se encodean como draft/master.
@@ -72,7 +72,8 @@ node kit/qc.js --project projects/<slug>                              # QC rápi
 - **Gates:** draft exige contact vigente; master exige draft vigente; encode draft exige contact; encode master exige draft; `mux-audio.js` exige draft vigente con la misma mezcla. Aprobaciones independientes por etapa. Los parámetros de compresión del master son libres; cambios visuales invalidan contact y draft; cambios de audio o del MP4 revisado invalidan solo draft (`docs/GUIA.md` §6).
 - **Elements:** textos e imágenes reutilizables en `project.json → elements`, referenciados con `data-el="id"`; subtítulos con `{ "el": "id" }`; `src` relativo a la raíz (`assets/...`); hidratación compartida en render/contact/check-determinism; cada aparición conserva su composición en HTML/CSS/JS; integrado en `visual_hash` (`docs/GUIA.md` §8).
 - **QC:** `node kit/qc.js` = rápido (<1 s; `ffprobe` + MD5; resolución, fps, duración ±0.05 s, pista de audio). `--strict` / `pnpm qc:strict` = lote (conteo real de frames, `ebur128`, contact sheet): **prohibido en piezas individuales**, solo lotes de más de 2 videos. El QC rápido **no** mide loudness ni true peak: en piezas individuales se verifica con `ffmpeg ebur128` (operación manual; `docs/GUIA.md` §10).
-- **Audio:** con diseño sonoro, aplicá `docs/SOUND_WORKFLOW.md` completo (`node kit/audio.js --project ... --strict` bloqueante). Si solo hay locución provista sin diseño sonoro, aplicá el **procedimiento simplificado** (`docs/SOUND_WORKFLOW.md` §11): exime muestras/mezclas, mantiene controles técnicos de locución, mezcla y exportación, y exige documentar qué se ejecutó y qué no aplica.
+- **Audio:** con diseño sonoro, aplicá `docs/SOUND_WORKFLOW.md` completo (`node kit/audio.js --project ... --strict` bloqueante). Si solo hay locución provista sin diseño sonoro, aplicá el **procedimiento simplificado** (`docs/SOUND_WORKFLOW.md` §11): exime muestras/mezclas, mantiene controles técnicos de locución, mezcla y exportación, y exige documentar qué se ejecutó y qué no aplica. `encode --profile draft|master` ya incorpora la mezcla configurada en `audio.mix`; `mux-audio.js` es solo para casos especiales de re-multiplexado sobre un master existente (exige draft vigente con la misma mezcla).
+- **Assets y candidatos:** los recursos en evaluación viven en `projects/<slug>/candidates/` (fuera de `assets/`). Solo los definitivos/asignados van a `assets/`; todo archivo dentro de `assets/` participa de `visual_hash` y cualquier cambio invalida frames y aprobaciones.
 - **Determinismo:** `node kit/check-determinism.js --project <slug> --samples N`, solo a pedido o ante sospecha concreta.
 - **No existe:** render parcial por elements, `blackdetect`/`freezedetect`/`volumedetect` en `qc.js`, `--force`, CLI de estado, autenticación automática de aprobaciones humanas, hash por frame.
 

@@ -43,6 +43,8 @@ const CONTACT = 'contact';
 const DRAFT = 'draft';
 const MASTER = 'master';
 const EXPLORE = 'explore';
+const CONTACT_SELECTION_CLI = 'cli';
+const CONTACT_SELECTION_CONFIG = 'config';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -218,12 +220,32 @@ function inspectContact(project) {
   if (manifest.render_key !== hashes.render_key) {
     return fail('stale_capture', 'El contact sheet se capturó con otros parámetros de captura (escala o navegador). Regeneralo con kit/contact.js.');
   }
-  const declared = framesIdentityHash(approvalFrames(project, null));
-  if (manifest.frames_identity && manifest.frames_identity !== declared) {
-    return fail('stale_plans', 'Cambiaron los planos declarados en approval_frames. Regenerá el contact sheet para revisar los planos actuales.');
-  }
   const plans = Array.isArray(manifest.plans) ? manifest.plans : [];
   if (!plans.length) return fail('invalid', 'El contact sheet no registró planos. Regeneralo.');
+  if (!manifest.frames_identity) {
+    return fail('invalid', 'El registro del contact sheet no identifica la selección de planos. Regeneralo con kit/contact.js.');
+  }
+  const effectiveFrames = plans.map(plan => ({ name: String(plan.name), frame: Number(plan.frame) }));
+  const effectiveIdentity = framesIdentityHash(effectiveFrames);
+  if (manifest.frames_identity !== effectiveIdentity) {
+    return fail('stale_plans', 'La selección de planos del contact sheet cambió después de generarse. Regenerá el contact sheet y mostralo de nuevo.');
+  }
+  const configIdentity = framesIdentityHash(approvalFrames(project, null));
+  const selectionSource = manifest.selection_source || 'config';
+  if (selectionSource === CONTACT_SELECTION_CLI) {
+    if (!manifest.config_frames_identity || manifest.config_frames_identity !== configIdentity) {
+      return fail('stale_plans', 'Cambiaron los planos declarados en approval_frames. Regenerá el contact sheet para revisar los planos actuales.');
+    }
+  } else if (selectionSource === CONTACT_SELECTION_CONFIG) {
+    if (manifest.frames_identity !== configIdentity) {
+      return fail('stale_plans', 'Cambiaron los planos declarados en approval_frames. Regenerá el contact sheet para revisar los planos actuales.');
+    }
+    if (manifest.config_frames_identity && manifest.config_frames_identity !== configIdentity) {
+      return fail('stale_plans', 'Cambiaron los planos declarados en approval_frames. Regenerá el contact sheet para revisar los planos actuales.');
+    }
+  } else {
+    return fail('invalid', `Origen de selección de planos desconocido (${selectionSource}). Regenerá el contact sheet con kit/contact.js.`);
+  }
   for (const plan of plans) {
     const full = path.join(paths.root, plan.file);
     if (!fs.existsSync(full) || !fs.statSync(full).size) {
@@ -248,9 +270,9 @@ function inspectContact(project) {
     stage: CONTACT,
     manifest,
     paths,
-    frames: approvalFrames(project, null),
-    frames_identity: declared,
-    fingerprint: contactFingerprint(manifest, declared)
+    frames: effectiveFrames,
+    frames_identity: manifest.frames_identity,
+    fingerprint: contactFingerprint(manifest, manifest.frames_identity)
   };
 }
 
@@ -625,14 +647,16 @@ function checkRenderGate(project, profile) {
   return { ok: false, stage: profile, status: 'blocked', message: `No se puede renderizar el perfil ${profile} con gates.` };
 }
 
-function checkEncodeGate(project, profile) {
+function checkEncodeGate(project, profile, opts = {}) {
   const contact = checkStage(project, CONTACT);
   if (!contact.ok) return { ...contact, stage: profile, blockedBy: CONTACT };
   if (profile === DRAFT) return { ok: true, stage: DRAFT, status: 'ok', contact };
   if (profile === MASTER) {
     // Verifica el contenido aprobado (visual, frames, mezcla y MP4 revisado).
+    // `opts.audio` permite validar la mezcla efectivamente resuelta para el
+    // encode (incluido un override --audio) contra la aprobada en el draft.
     // Los parámetros de encode del master son libres.
-    const draft = checkStage(project, DRAFT);
+    const draft = checkStage(project, DRAFT, opts);
     if (!draft.ok) return { ...draft, stage: MASTER, blockedBy: DRAFT };
     return { ok: true, stage: MASTER, status: 'ok', contact, draft };
   }

@@ -141,7 +141,9 @@ run.set({
   format: manifestFormat
 });
 
-const gate = approval.checkEncodeGate(project, profile);
+const gate = approval.checkEncodeGate(project, profile, {
+  audio: currentAudio ? currentAudio.rel : null
+});
 if (!gate.ok) block(gate.message, gate.blockedBy || gate.stage || profile);
 
 if (manifest.visual_hash !== hashes.visual_hash) {

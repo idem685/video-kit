@@ -42,6 +42,7 @@ if (fs.existsSync(target) && !force) {
 
 const dirs = [
   'scene',
+  'candidates',
   'assets/capturas',
   'assets/media',
   'assets/logos',
@@ -167,6 +168,10 @@ fs.writeFileSync(path.join(target, 'PROJECT.md'),
     '',
     '## Assets disponibles',
     '',
+    '- `candidates/`: recursos candidatos en evaluación; no participan del render ni de `visual_hash`.',
+    '- `assets/`: solo recursos definitivos/asignados. Todo archivo dentro de `assets/` participa de `visual_hash`: agregar, quitar o modificar un archivo invalida frames y aprobaciones.',
+    '- Pasá un recurso de `candidates/` a `assets/` únicamente cuando esté aprobado/seleccionado.',
+    '',
     '| Asset | Origen / licencia | Uso |',
     '|---|---|---|',
     '| — | — | — |',
@@ -211,6 +216,7 @@ console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} f
 console.log('\nFlujo obligatorio (4 etapas, con aprobación humana entre medio):');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))} y PROJECT.md`);
 console.log('     Textos/imágenes reutilizables: project.json → elements y data-el en la escena (ver docs/GUIA.md).');
+console.log('     Candidatos en candidates/ (fuera de assets/); assets/ solo para definitivos/asignados.');
 console.log('     (exploración libre: node kit/render.js --project ... --profile explore --from X --to Y --scale 0.25)');
 console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md (flujo completo, o procedimiento simplificado §11 si solo hay locución provista)`);
 console.log(`     Luego: node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict   (o sin --strict en el procedimiento simplificado)`);
@@ -227,6 +233,7 @@ console.log('     Mostralo al usuario y pedí aprobación explícita del resulta
 console.log(`     Con el OK: node kit/approve.js --project ${path.relative(process.cwd(), target)} --stage draft`);
 console.log(`  6. Master: node kit/render.js --project ${path.relative(process.cwd(), target)} --profile master`);
 console.log(`     node kit/encode.js --project ${path.relative(process.cwd(), target)} --profile master --ext png`);
-console.log(`  7. Audio final sobre el master existente (sin re-render): node kit/mux-audio.js --project ${path.relative(process.cwd(), target)}`);
-console.log(`  8. node kit/qc.js --project ${path.relative(process.cwd(), target)}   (QC rápido, < 1 s; --strict sólo para lotes)`);
+console.log('     El master ya incluye el audio configurado en project.json → audio.mix.');
+console.log(`  7. node kit/qc.js --project ${path.relative(process.cwd(), target)}   (QC rápido, < 1 s; --strict sólo para lotes)`);
+console.log('     mux-audio.js es solo caso especial (master mudo o re-multiplexado); no es un paso obligatorio.');
 console.log('  Determinismo: solo a pedido o ante sospecha, con --samples.');

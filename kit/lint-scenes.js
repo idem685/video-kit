@@ -45,7 +45,6 @@ const TEXT_RULES = [
   { re: /\bSCENE[_-]?\w+|\bE\d{2}[_-]P\d{2}\b/i, label: 'código interno de escena' },
   { re: /\bWIP\b|\bTEASER\b/i, label: 'etiqueta de producción' },
   { re: /\b(?:SECCIÓN|SECCION|MÓDULO|MODULO)\b/i, label: 'etiqueta genérica de relleno' },
-  { re: /\bLQD\b/, label: 'sigla interna' },
   { re: /\bPIEZA\s*\/\s*\d+|\bIDEAS\s*\/\s*\d+/, label: 'etiqueta de relleno' }
 ];
 

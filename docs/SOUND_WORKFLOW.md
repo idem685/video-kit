@@ -413,12 +413,10 @@ Aplica cuando la pieza usa **únicamente locución/voz provista** (por el usuari
    node kit/audio.js --project projects/<slug>
    ```
    Genera `audio/SOUND_MANIFEST.md`, inspecciona los archivos registrados y escribe duración/SR/canales/LUFS/true peak de la mezcla. Los avisos por cantidad de muestras/mezclas son esperados y no bloquean este procedimiento; los avisos de formato, sample rate, canales, duración o loudness/peak de la mezcla sí deben corregirse antes de seguir.
-4. **Verificación manual explícita** (dejá constancia de los comandos y resultados en el reporte al usuario):
-   ```powershell
-   ffprobe -v error -show_entries format=duration,format_name -show_entries stream=codec_name,sample_rate,channels -of json audio/mixes/<nombre>.wav
-   ffmpeg -hide_banner -i audio/mixes/<nombre>.wav -af ebur128=peak=true -f null NUL
-   ```
-   Criterio: WAV 48 kHz estéreo, duración = duración del video (±0.05 s), LUFS integrado ≈ −14 (rango −15..−13), true peak ≤ −1.0 dBTP. Si no cumple, corregí la mezcla y repetí 3–4.
+4. **Leer y reportar los resultados de la mezcla** (sin repetir la medición si no cambió el archivo):
+   - Usá los valores que `node kit/audio.js` ya midió y escribió en `audio/SOUND_MANIFEST.md` (duración, SR/canales, LUFS integrado y true peak). Dejá constancia en el reporte al usuario de esos resultados y del criterio: WAV 48 kHz estéreo, duración = duración del video (±0.05 s), LUFS integrado ≈ −14 (rango −15..−13), true peak ≤ −1.0 dBTP.
+   - No hace falta repetir `ffprobe`/`ffmpeg ebur128` sobre la misma mezcla si `audio.js` pudo inspeccionarla y medirla correctamente y el archivo no cambió. Ejecutá la verificación manual solo como fallback si `audio.js` no pudo medir el archivo, si necesitás una comprobación independiente o si la mezcla se modificó después de generar el manifiesto.
+   - Si la mezcla no cumple el criterio, corregila y repetí 3–4 (regenerando `SOUND_MANIFEST.md`).
 5. **Declarar la mezcla antes del draft** en `project.json`: `"audio": { "mix": "audio/mixes/<nombre>.wav" }`.
 6. **Draft (etapa 3):** render draft → encode draft (`--profile draft --ext jpg`, incluye el audio) → verificar el MP4 draft con `ffprobe` y mostrar video + valores de loudness/peak de la mezcla → con el OK explícito del usuario, `approve --stage draft`. (No uses `qc.js` rápido sobre el draft: valida resolución nativa y va a reportar 540×960 como falla esperada.)
 7. **Master (etapa 4):** render master → encode master (`--profile master --ext png`, incluye el audio) → QC rápido del MP4 final.

@@ -57,12 +57,15 @@ projects/<slug>/
   project.json
   PROJECT.md
   scene/                     copia de components/scene-starter (index.html)
+  candidates/                recursos candidatos en evaluación (fuera de assets/ y de visual_hash)
   assets/capturas/  assets/media/  assets/logos/
-  audio/sources/  candidates/  selected/  mixes/  licenses/
+  audio/sources/  audio/candidates/  audio/selected/  audio/mixes/  audio/licenses/
   audio/audio-manifest.json  {project, fps, entries: [], mixes: []}
   renders/frames/  previews/  entrega/  qc/
 ```
 
+- La preproducción se documenta con `docs/PRODUCTION_BRIEF_TEMPLATE.md` (guion hablado, textos visuales aprobados, mapa de assets, storyboard y dirección de arte).
+- **Candidatos vs. assets:** los recursos en evaluación viven en `candidates/` (raíz del proyecto, fuera de `assets/`); no participan del render ni de `visual_hash`. En `assets/` van solo los recursos definitivos/asignados. Todo archivo dentro de `assets/` participa de `visual_hash` (incluidos archivos no referenciados o auxiliares): agregar, quitar o modificar uno invalida frames y aprobaciones. Pasá un recurso de `candidates/` a `assets/` solo cuando esté aprobado/seleccionado.
 - El scaffold **no** crea `audio/SOUND_MANIFEST.md` (lo genera `kit/audio.js`) ni `audio/README.md`.
 - `renders/` está ignorado por git (`.gitignore`: `projects/*/renders/`, `projects/*/assets/media/*`, `node_modules/`, binarios de `tools/`).
 - Las escenas pueden agregar carpetas propias dentro de `assets/` (por ejemplo `photos/`, `fonts/`, `textures/`, `brand/`); el kit no las exige ni las crea.
@@ -211,6 +214,7 @@ node kit/contact.js --project projects/<slug> [--frames 0,240,600] [--scale 0.5]
 - Planos: `--frames` (lista de frames) o `project.json → approval_frames`; si no hay, inicio/medio/cierre.
 - Escala: default 0.5; se limita a 0.1–0.5 (nunca supera 0.5). Captura PNG.
 - Salida (default `renders/previews/plans/`): `plan_01_<name>.png`, …, `plan_contact_sheet.png` (3 columnas, vía FFmpeg) y `.contact_manifest.json`. Limpia `plan_*.png` previos del directorio. Si usás `--out` distinto del default, `approve.js` no encuentra el manifiesto (busca en `renders/previews/plans/`): usalo solo para previews sueltas.
+- La selección efectiva queda registrada en `.contact_manifest.json` (`frames_identity`, `selection_source: "cli"|"config"`, `config_frames_identity`). Con `--frames`, la hoja se aprueba sobre esa selección; la aprobación se invalida si cambia la selección del manifiesto o la configuración de planos vigente (`approval_frames`).
 - Si FFmpeg no puede armar la hoja, el script falla con exit 1 y no deja manifiesto (no se puede aprobar contact).
 - No requiere aprobaciones. Exit 1 si la escena no existe o falla la captura.
 
@@ -269,7 +273,7 @@ node kit/encode.js --project projects/<slug> [--profile draft|master] [--frames 
 - Salida por defecto: master → `project.json → outputs.video`; draft → `renders/entrega/<name>_draft_<W>x<H>.mp4`. El draft nunca puede escribir la ruta del master.
 - Gates: encode draft exige contact vigente; encode master exige draft vigente (contenido visual, frames, mezcla y MP4 revisado actuales). Los parámetros de compresión del master son libres.
 - Valida manifiesto (`visual_hash`/`render_key` actuales), `--ext` contra formato del manifiesto, cobertura completa `0..total_frames-1`, tamaño > 0 y dimensiones de cabecera acordes.
-- Audio: `--audio` o `project.config.audio.mix` si existe; si está configurada y no existe → exit 1; sin mezcla → video mudo. Audio AAC 192k / 48 kHz / estéreo. Video H.264 `libx264`, `yuv420p`, BT.709, `+faststart`.
+- Audio: `--audio` o `project.config.audio.mix` si existe; si está configurada y no existe → exit 1; sin mezcla → video mudo. El audio efectivamente resuelto se valida en el gate: en master debe coincidir con la mezcla aprobada del draft (un `--audio` distinto bloquea). Audio AAC 192k / 48 kHz / estéreo. Video H.264 `libx264`, `yuv420p`, BT.709, `+faststart`.
 - Registra el artefacto en `renders/entrega/.encodes.json` y `<salida>.encode.json` (perfil, frames, audio, parámetros, SHA1/bytes/dimensiones/duración).
 - Exit 1 sin invocar FFmpeg ante cualquier validación/gate; exit ≠0 si FFmpeg falla (p. ej. MP4 abierto en reproductor).
 
@@ -279,6 +283,7 @@ node kit/encode.js --project projects/<slug> [--profile draft|master] [--frames 
 node kit/mux-audio.js --project projects/<slug> [--video <mp4>] [--audio <ruta>] [--bitrate 192k] [--out <mp4>]
 ```
 
+- **Caso especial:** `encode --profile master` ya incorpora la mezcla configurada en `audio.mix`. `mux-audio.js` es solo para re-multiplexar/reemplazar audio sobre un master existente (por ejemplo, un master mudo o una nueva copia sin re-renderizar frames); no es un paso obligatorio del flujo estándar.
 - Video por defecto: `outputs.video`; audio por defecto: `audio.mix`; salida por defecto: `<video>_audio.mp4`. `--out` no puede ser igual al video de entrada.
 - Gate: exige draft vigente con la misma mezcla (SHA1) — si cambió el audio, bloquea.
 - Usa `-c:v copy`, audio AAC (bitrate configurable, 48 kHz, `-shortest`, `+faststart`). No abre navegador ni renderiza frames.
@@ -362,18 +367,17 @@ node kit/encode.js --project projects/mi-video --profile draft --ext jpg
 # → mostrar el MP4 draft (y la medición de loudness/peak de la mezcla) y pedir aprobación explícita. DETENERSE.
 node kit/approve.js --project projects/mi-video --stage draft     # solo tras el OK
 
-# 4. Etapa 4 — master
+# 4. Etapa 4 — master (encode master ya incluye audio.mix si está configurado)
 node kit/render.js --project projects/mi-video --profile master
 node kit/encode.js --project projects/mi-video --profile master --ext png
 node kit/qc.js --project projects/mi-video          # QC rápido del master
-# mux solo si hace falta reemplazar/agregar audio a un master ya encodado con la mezcla aprobada:
-node kit/mux-audio.js --project projects/mi-video
 ```
 
 - Si el usuario pide cambios en cualquier etapa: aplicalos, regenerá el artefacto de esa etapa y pedí nueva aprobación. Las aprobaciones caducan solas (§6).
+- `encode --profile master` ya incorpora la mezcla configurada en `project.json → audio.mix`. `mux-audio.js` es solo un caso especial para re-multiplexar audio aprobado sobre un master existente (p. ej. master mudo o nueva copia) y exige draft vigente con la misma mezcla; no forma parte de la secuencia estándar.
 - `qc.js` valida contra la resolución nativa del proyecto (`width`×`height`): úsalo sobre el MP4 final. Un draft 540×960 produce una falla de resolución esperada; para el draft, la verificación la hacen `encode.js` + `approve --stage draft` y, si necesitás métricas, `ffprobe`/`ffmpeg ebur128` manuales (§10.3).
 - Si cambiás solo la mezcla de audio: no re-renderices frames; re-encodeá el draft y pedí nueva aprobación.
-- Si solo cambió una parte del master (p. ej. cierre): `render --profile master --from X --to Y` y luego encode (valida cobertura completa del manifiesto).
+- Si cambia cualquier contenido visual (escena, assets, config visual, timeline o elements), cambia `visual_hash` y se invalida toda la caché de frames del perfil: hay que renderizar el perfil completo (`render --profile master` o `draft`) antes de encodear. `--from/--to` sirve para reanudar o completar un render del mismo estado visual (por ejemplo, tras una interrupción), no para aplicar cambios visuales parciales; el encode siempre valida cobertura completa del manifiesto.
 
 ---
 
@@ -424,7 +428,7 @@ Registro contact: identifica la hoja + planos + `approval_frames` + parámetros 
 |---|---|
 | `render --profile draft` / `encode --profile draft` | Aprobación `contact` vigente. |
 | `render --profile master` | Aprobaciones `contact` y `draft` vigentes. |
-| `encode --profile master` | Contact + draft vigentes; contenido (visual, frames draft, mezcla) coincide con lo aprobado; frames master actuales (validados contra el proyecto). |
+| `encode --profile master` | Contact + draft vigentes; contenido (visual, frames draft, mezcla) coincide con lo aprobado, incluida la mezcla resuelta para el encode (con o sin `--audio`); frames master actuales (validados contra el proyecto). |
 | `mux-audio.js` | Draft vigente con la **misma mezcla** (SHA1) que se va a muxear. |
 | `render --profile explore` / `contact.js` / `check-determinism.js` / `lint-scenes.js` / `qc.js` | Sin aprobaciones. |
 
@@ -460,7 +464,7 @@ Verificación sin escribir: `node kit/approve.js --project projects/<slug> --sta
 
 ### 7.1 Hashes (`kit/project.js computeHashes`)
 
-- **`visual_hash`** = SHA1 de: fingerprint de `scene/` + fingerprint de `assets/` + `visualConfig(project.json)` + `timeline` (JSON) + `elements=<fingerprint>` si el proyecto declara elements no vacío.
+- **`visual_hash`** = SHA1 de: fingerprint de `scene/` + fingerprint de `assets/` + `visualConfig(project.json)` + `timeline` (JSON) + `elements=<fingerprint>` si el proyecto declara elements no vacío. El fingerprint de `assets/` incluye **todos** los archivos dentro de esa carpeta (también no referenciados o auxiliares); por eso los candidatos viven en `candidates/` fuera de `assets/` (§2.1).
   - `visualConfig`: todas las claves de `project.json` ordenadas **excepto** `audio`, `approval_frames`, `paths`, `outputs`, `tools`, `browser`, `elements`.
   - Fingerprint de directorio: archivos ordenados por ruta relativa normalizada; archivos < 5 MB → SHA1 del contenido; ≥ 5 MB → `meta:<size>:<mtimeMs>`.
   - `elements` fingerprint: JSON canónico por id (texto: `value`; imagen: `src` normalizado, `alt`, contenido del archivo con la misma regla <5 MB / ≥5 MB). Proyectos sin `elements` (o `{}`) no agregan término: su `visual_hash` es idéntico al histórico.
@@ -481,7 +485,7 @@ Verificación sin escribir: `node kit/approve.js --project projects/<slug> --sta
 }
 ```
 
-- `.contact_manifest.json` (en `renders/previews/plans/`): `version`, `profile: "contact"`, `visual_hash`, `render_key`, `scale`, `layout`, `output_width/height`, `frames_identity`, `plans[{name,frame,file,sha1}]`, `sheet{file,sha1,bytes}`.
+- `.contact_manifest.json` (en `renders/previews/plans/`): `version`, `profile: "contact"`, `visual_hash`, `render_key`, `scale`, `layout`, `output_width/height`, `frames_identity`, `selection_source`, `config_frames_identity`, `plans[{name,frame,file,sha1}]`, `sheet{file,sha1,bytes}`.
 - `.encodes.json` (en `renders/entrega/`): `{ version: 1, entries: [{ profile, out, frames_dir, frames_render_key, frames_list_hash, visual_hash, audio, encode, artifact{sha1,bytes,width,height,duration_sec}, created_at }] }`. Cada MP4 encodado tiene además sidecar `<salida>.encode.json` con la misma entrada.
 
 ### 7.3 Caché
@@ -497,7 +501,9 @@ Cada corrida de `render`, `contact`, `check-determinism`, `encode` y `qc` agrega
 
 `ts, run_id, script, status (ok|error|interrupted|blocked), exit_code, error, visual_hash, config_hash, render_key, frames_total, frames_cached, frames_rendered, workers, scale, format, wall_ms, browser_launch_ms, page_ready_ms, eval_ms_median, screenshot_ms_median, encode_fps, qc_passes`
 
-Para comparar rendimiento usá medianas de 3 corridas, no una sola muestra.
+Ubicación real: `projects/<slug>/renders/runs.jsonl` (la escribe `kit/project.js → startRun` en `<project.dir>/renders/runs.jsonl`, incluso si `project.json → paths` cambia otras salidas). Cada línea es un JSON independiente.
+
+Para decidir `--workers`: leé las últimas corridas de `render` con el mismo `render_key`/escala/formato (por ejemplo `Get-Content projects/<slug>/renders/runs.jsonl -Tail 20` o parseando las líneas JSON), descartá corridas bloqueadas/error/interrumpidas y compará medianas de 3 corridas comparables. Mirá `wall_ms`, `frames_rendered`, `frames_cached`, `eval_ms_median`, `screenshot_ms_median`, `browser_launch_ms` y `page_ready_ms`; usá `wall_ms` por frame renderizado (no por frame total) y no compares corridas con distinta cantidad de frames en caché, escena u output. Si `--workers 2` no mejora la mediana con evidencia, dejá el default 1. No cambies el default del motor por una sola muestra.
 
 ### 7.5 Determinismo
 
@@ -754,7 +760,7 @@ Solo datos narrativos reales: coordenadas geográficas reales, una fecha histór
 
 ### 12.6 Alcance real de `lint-scenes.js`
 
-- Escanea HTML de `components/` y de `projects/` (excluye `node_modules`, `renders`, `lib`, `soundboard`, ocultos): detecta por regex en texto visible timecodes, resoluciones, FPS, aspect ratio, códigos de escena (`SCENE_…`, `E01_P02`), etiquetas (`WIP`, `TEASER`, `SECCIÓN`, `MÓDULO`, sigla interna de un proyecto histórico, `PIEZA / 01`, `IDEAS / 03`) y `font-size` chico (`px < 18`; `vmin|vw < 1.7`).
+- Escanea HTML de `components/` y de `projects/` (excluye `node_modules`, `renders`, `lib`, `soundboard`, ocultos): detecta por regex en texto visible timecodes, resoluciones, FPS, aspect ratio, códigos de escena (`SCENE_…`, `E01_P02`), etiquetas (`WIP`, `TEASER`, `SECCIÓN`, `MÓDULO`, `PIEZA / 01`, `IDEAS / 03`) y `font-size` chico (`px < 18`; `vmin|vw < 1.7`). Las siglas internas específicas de una producción no están hardcodeadas en el motor: se controlan editorialmente o con reglas propias del proyecto.
 - Escanea textos de `project.json` (`title`, `content.*`, `elements.*.value`) con las mismas reglas.
 - Valida `elements`, `data-el` y referencias de subtítulos (§8.5) por proyecto.
 - Los avisos (`AVISO`) no cambian el exit code; los errores sí (exit 1).
