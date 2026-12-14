@@ -219,6 +219,8 @@ Reglas:
 
 ## 7. `SOUND_MANIFEST.md` y `audio-manifest.json`
 
+`SOUND_MANIFEST.md` es un artefacto generado (registro legal/técnico). El resumen narrativo y la tabla corta de fuentes viven en el único `PROJECT.md` del proyecto; no crear reportes de audio separados.
+
 Cada muestra candidata o seleccionada debe registrar:
 
 | Campo | Obligatorio |

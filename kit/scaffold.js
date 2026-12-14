@@ -103,52 +103,36 @@ const config = {
 
 fs.writeFileSync(path.join(target, 'project.json'), JSON.stringify(config, null, 2) + '\n');
 
-fs.writeFileSync(path.join(target, 'assets', 'README.md'),
-  '# Assets\n\n- `capturas/`: capturas o imágenes de origen.\n- `media/`: video, fotos, overlays.\n- `logos/`: marcas y SVG.\n\nNombres sin espacios y en minúsculas.\n');
-
-fs.writeFileSync(path.join(target, 'audio', 'README.md'),
+fs.writeFileSync(path.join(target, 'PROJECT.md'),
   [
-    '# Audio',
+    `# PROJECT — ${title}`,
     '',
-    'Flujo obligatorio: `docs/SOUND_WORKFLOW.md`.',
+    `**Duración:** ${duration} s · **FPS:** ${fps} · **Formato:** ${width}×${height}`,
+    `**Master:** \`renders/entrega/${slug}.mp4\``,
     '',
-    '## Carpetas',
+    '## Tiempos',
     '',
-    '- `sources/`: muestras originales y librería base.',
-    '- `candidates/`: descargas en evaluación.',
-    '- `selected/`: recursos aprobados.',
-    '- `mixes/`: 3-5 propuestas completas y mezcla final en WAV 48 kHz.',
-    '- `licenses/`: respaldos de licencia.',
+    '| TC | Frames | Escena |',
+    '|---|---|---|',
+    `| 00:00–${duration} s | 0–${totalFrames - 1} | Apertura / completar |`,
     '',
-    '## Registro',
+    '## Decisiones visuales',
     '',
-    'Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar en `audio-manifest.json`.',
-    'El flujo pide entre 8 y 25 muestras reales. Prohibido sintetizar la base con tonos o ruido.',
-    'Después generá el manifiesto:',
+    '- ...',
     '',
-    '```powershell',
-    'node kit/audio.js --project projects/<slug>',
-    '```',
+    '## Audio',
     '',
-    'Validación bloqueante:',
+    '| Muestra | Fuente | Licencia | Frame |',
+    '|---|---|---|---|',
+    '| — | — | — | — |',
     '',
-    '```powershell',
-    'node kit/audio.js --project projects/<slug> --strict',
-    '```',
+    'Registro completo: `audio/audio-manifest.json`. El manifiesto legal se genera con `node kit/audio.js` en `audio/SOUND_MANIFEST.md`.',
     '',
-    '## Mezcla final',
+    '## Estado',
     '',
-    'Apuntá la mezcla elegida en `project.json`:',
+    '- ...',
     '',
-    '```json',
-    '"audio": { "mix": "audio/mixes/mix_elegida.wav" }',
-    '```',
-    '',
-    'Y multiplexala sobre el master ya renderizado, sin volver a renderizar:',
-    '',
-    '```powershell',
-    'node kit/mux-audio.js --project projects/<slug>',
-    '```',
+    '> Documento único del proyecto. No crear reportes separados por etapa.',
     ''
   ].join('\n')
 );
@@ -156,48 +140,10 @@ fs.writeFileSync(path.join(target, 'audio', 'README.md'),
 fs.writeFileSync(path.join(target, 'audio', 'audio-manifest.json'),
   JSON.stringify({ project: slug, fps, entries: [], mixes: [] }, null, 2) + '\n');
 
-fs.writeFileSync(path.join(target, 'audio', 'SOUND_MANIFEST.md'),
-  [
-    '# SOUND MANIFEST',
-    '',
-    `**Proyecto:** ${title}`,
-    `**FPS:** ${fps}`,
-    '**Estado:** sin recursos registrados.',
-    '',
-    '> Generado desde `audio/audio-manifest.json` con `node kit/audio.js`. No editar a mano: cambiar el JSON y regenerar.',
-    '',
-    '## Muestras',
-    '',
-    '| # | Archivo | Nombre | Autor / Fuente | URL | Duración | Formato | SR / Canales | Licencia | Uso comercial | Frame | Escena | Justificación | Respaldo |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-    '| — | — | — | — | — | — | — | — | — | — | — | — | — | — |',
-    '',
-    '## Mezclas completas',
-    '',
-    '| # | Archivo | Nombre | Duración | SR / Canales | LUFS | True peak | Nota |',
-    '|---|---|---|---|---|---|---|---|',
-    '| — | — | — | — | — | — | — | — |',
-    '',
-    '## Control',
-    '',
-    '- PENDIENTE: cargar entre 8 y 25 muestras reales y 3-5 mezclas completas.',
-    '',
-    '## Reglas',
-    '',
-    '- Usar muestras reales de Mixkit, Pixabay o Freesound CC0/CC-BY. Prohibido sintetizar la base con tonos, ruido o golpes artificiales.',
-    '- Todo archivo de `candidates/`, `selected/` y `mixes/` debe estar registrado.',
-    '- La licencia debe permitir uso comercial y estar respaldada en `audio/licenses/`.',
-    '- Entregar 3-5 mezclas WAV 48 kHz estéreo, duración exacta, ≈ -14 LUFS, true peak ≤ -1.0 dBTP.',
-    '- Los frames salen de `timeline.json` o `project.json`, nunca de segundos hardcodeados.',
-    '- No se usan previews de baja calidad como audio final.',
-    ''
-  ].join('\n')
-);
-
 console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
 console.log('\nSiguiente (flujo recomendado):');
-console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))}`);
+console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))} y PROJECT.md`);
 console.log(`  2. Audio si aplica: leé docs/SOUND_WORKFLOW.md, cargá 8-25 muestras en audio/audio-manifest.json`);
 console.log(`     y generá 3-5 mezclas en audio/mixes/. Luego: node kit/audio.js --project ${path.relative(process.cwd(), target)} --strict`);
 console.log(`  3. node kit/lint-scenes.js`);

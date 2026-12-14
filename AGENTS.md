@@ -95,12 +95,14 @@ node kit/render.js --project projects/<slug> --format png
 - Después de esa revisión, entregar al usuario y detenerse para evaluación humana. No hacer rondas subjetivas por cuenta propia.
 - Las fallas técnicas reales, errores de código o pruebas fallidas sí se resuelven antes de entregar.
 
-### 3. Documentación sin burocracia
+### 3. Documentación mínima por proyecto (cero burocracia)
 
-- Reutilizar las reglas del kit; no duplicarlas en cada proyecto.
-- Crear documentación específica (`STORYBOARD.md`, etc.) solo si aporta información nueva y concreta.
-- Mantenerla actualizada en lugar de regenerarla.
-- Evitar reportes separados si un resumen en consola alcanza.
+- Cada proyecto nuevo mantiene **un solo `PROJECT.md`** (máximo 1 pantalla) con: estructura de tiempos/frames, decisiones visuales clave, tabla corta de fuentes de audio/licencias y ruta del master final.
+- `audio/SOUND_MANIFEST.md` es un artefacto generado (registro legal/técnico), no un reporte narrativo. No se duplica a mano.
+- Prohibido crear `ART_DIRECTION.md`, `STORYBOARD.md`, `QA_REPORT.md`, `FINAL_QC_REPORT.md`, `AUDIO_DESIGN.md`, `AUDIO_PROPOSALS.md` o similares, salvo que el usuario lo pida explícitamente.
+- Las salidas de `ffprobe`, `audio.js --strict` y `qc --strict` se resumen en **4–6 líneas en el chat**; no se redactan informes extra en disco.
+- Actualizar `PROJECT.md` en el lugar; no regenerarlo ni crear variantes.
+- Para piezas de menos de 60 s aplica siempre. En piezas mayores, ampliar solo si el usuario lo pide.
 
 ### 4. Pruebas técnicas eficientes (determinismo sin capturas)
 
@@ -175,6 +177,7 @@ Si es horizontal: `--aspect 16x9`. Si necesita otro tamaño: `--width` y `--heig
 2. Editar `projects/<slug>/project.json`:
    - `title`, `accent`, `content.lines`, `content.close`, `content.disclaimer`.
    - `audio.mix` cuando exista la mezcla final.
+   - Mantené `PROJECT.md` actualizado; no crees reportes separados por etapa.
 
 3. Editar la escena `projects/<slug>/scene/index.html`.
    - La escena debe exponer `window.__ready = true` y `window.renderFrame(n)`.
@@ -284,5 +287,6 @@ Blender es proveedor de planos, no editor principal.
 - QC: `projects/<slug>/renders/qc/qc_<archivo>.json`.
 - Preview: `projects/<slug>/renders/previews/`.
 - Audio: `projects/<slug>/audio/mixes/` + `SOUND_MANIFEST.md`.
+- Documento único: `projects/<slug>/PROJECT.md`.
 
 Reportá al usuario: duración, frames, resolución, loudness, true peak, tamaño y MD5. Si el MP4 está abierto en un reproductor, el encode falla por permiso: usá otro `--out` o pedile que lo cierre.

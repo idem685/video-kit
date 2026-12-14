@@ -48,6 +48,12 @@ node kit/lint-scenes.js --project nombre-del-video   # un proyecto puntual
 node kit/lint-scenes.js                                # o escaneo global
 ```
 
+## 1.2 Documentación mínima
+
+Cada proyecto mantiene **un solo `PROJECT.md`** (máximo 1 pantalla) con tiempos/frames, decisiones visuales, tabla corta de audio/licencias y ruta del master.
+
+No crear `ART_DIRECTION.md`, `STORYBOARD.md`, `QA_REPORT.md`, `FINAL_QC_REPORT.md`, `AUDIO_DESIGN.md` ni `AUDIO_PROPOSALS.md` salvo pedido explícito. Las validaciones se resumen en 4–6 líneas en el chat. `SOUND_MANIFEST.md` es un artefacto generado, no un reporte.
+
 ## 2. Editar la escena
 
 La escena es libre. El starter trae tres actos (apertura, cuerpo, cierre) y textos de ejemplo. No trae barras, timecodes ni etiquetas técnicas. Cambiá:

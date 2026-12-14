@@ -34,7 +34,9 @@ node kit/scaffold.js mi-video --duration 20 --title "Mi video"
 node kit/scaffold.js spot --aspect 16x9 --duration 30
 ```
 
-Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio y carpetas de salida.
+Crea `projects/mi-video/` con `project.json`, escena starter, assets, audio, `PROJECT.md` y carpetas de salida.
+
+Documentación: un solo `PROJECT.md` por proyecto; no se crean reportes por etapa salvo pedido explícito.
 
 ## Flujo
 
