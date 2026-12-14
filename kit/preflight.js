@@ -553,11 +553,57 @@ function main() {
           return;
         }
         const id = typeof item.id === 'string' && item.id.trim() ? item.id : `item_${index}`;
-        if (item.verified !== true) {
+        if (item.id !== undefined && (typeof item.id !== 'string' || !item.id.trim())) {
+          addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].id debe ser un string no vacío.`, { index, field: 'id' });
+        }
+        for (const field of ['kind', 'role', 'source', 'author', 'url', 'license']) {
+          if (item[field] !== undefined && item[field] !== null && typeof item[field] !== 'string') {
+            addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].${field} debe ser string.`, { index, field });
+          }
+        }
+        if (item.verified !== undefined && typeof item.verified !== 'boolean') {
+          addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].verified debe ser boolean.`, { index, field: 'verified' });
+        }
+        if (item.appearances !== undefined && !Array.isArray(item.appearances)) {
+          addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].appearances debe ser un array.`, { index, field: 'appearances' });
+        }
+        let fileRel = null;
+        if (item.file !== undefined && item.file !== null && typeof item.file !== 'string') {
+          addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].file debe ser string.`, { index, field: 'file' });
+        } else if (typeof item.file === 'string' && item.file.trim()) {
+          fileRel = normalizeRefPath(item.file);
+          if (!fileRel) {
+            addCheck('warning', 'assets_manifest', 'file_invalid', `assets-manifest.json → assets[${index}].file no es una ruta relativa válida: ${item.file}.`, { index, field: 'file' });
+          } else if (!fs.existsSync(absFromRel(fileRel))) {
+            addCheck('warning', 'assets_manifest', 'file_missing', `assets-manifest.json → assets[${index}].file no existe en el proyecto: ${fileRel}.`, { index, field: 'file', file: fileRel });
+          }
+        }
+        let statusValue = null;
+        if (item.status !== undefined && item.status !== null) {
+          if (typeof item.status !== 'string') {
+            addCheck('warning', 'assets_manifest', 'field_invalid', `assets-manifest.json → assets[${index}].status debe ser string.`, { index, field: 'status' });
+          } else {
+            statusValue = item.status.trim().toLowerCase();
+            if (!['available', 'candidate', 'assigned', 'discarded'].includes(statusValue)) {
+              addCheck('warning', 'assets_manifest', 'status_invalid', `assets-manifest.json → assets[${index}].status desconocido: ${item.status}.`, { index, field: 'status' });
+            }
+          }
+        }
+        const referenced = Boolean(fileRel && referenceMap.has(fileRel) && referenceMap.get(fileRel).size > 0);
+        const explicitlyNonProduction = !referenced && (statusValue === 'candidate' || statusValue === 'discarded');
+        if (item.verified !== true && !explicitlyNonProduction) {
           addPending(
             `assets_manifest.${id}`,
             `Asset "${id}" del manifiesto sin procedencia/licencia confirmada (verified !== true).`,
-            { id: item.id ?? null, file: item.file ?? null, verified: item.verified ?? null }
+            {
+              id: item.id ?? null,
+              file: item.file ?? null,
+              kind: item.kind ?? null,
+              role: item.role ?? null,
+              status: item.status ?? null,
+              verified: item.verified ?? null,
+              appearances: Array.isArray(item.appearances) ? item.appearances : null
+            }
           );
         }
       });

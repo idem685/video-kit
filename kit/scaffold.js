@@ -89,11 +89,8 @@ const config = {
     close: 'FIN',
     disclaimer: ''
   },
-  approval_frames: [
-    { name: 'inicio', frame: 0 },
-    { name: 'medio', frame: Math.floor(totalFrames / 2) },
-    { name: 'cierre', frame: totalFrames - 1 }
-  ],
+  // Selección automática de planos si hay timeline; fallback legacy de 3 sin timeline.
+  approval_frames: 'auto',
   paths: {
     frames: 'renders/frames',
     previews: 'renders/previews',

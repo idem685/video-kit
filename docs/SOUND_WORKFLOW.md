@@ -315,22 +315,25 @@ Notas: `audio.js` **no** verifica la profundidad de bits (24 bit es estándar de
 "audio": { "mix": "audio/mixes/mix_elegida.wav" }
 ```
 
-12. **Draft (etapa 3):** con contact aprobado, `render --profile draft` → `encode --profile draft` (incluye la mezcla) → verificar el MP4 draft con `ffprobe`/`ffmpeg ebur128` y mostrar el video junto con los valores de loudness/true peak de la mezcla → con el OK del usuario, `approve --stage draft`. La aprobación de draft fija el SHA1 de la mezcla; si después cambiás la mezcla, el draft caduca: re-encodeá el draft (los frames se reutilizan por caché) y pedí nueva aprobación. (El QC rápido de video valida resolución nativa: sobre un draft 540×960 reporta falla de resolución esperada; se usa sobre el master.)
-13. **Master (etapa 4):** con el draft aprobado, `render --profile master` → `encode --profile master` (incluye la mezcla aprobada) → QC rápido. El master ya sale con audio; `mux-audio.js` solo hace falta para re-multiplexar audio aprobado sobre un master existente (por ejemplo, un MP4 mudo o una nueva copia), sin re-renderizar frames, y exige draft vigente con la misma mezcla:
+12. **Draft (etapa 3):** con contact aprobado, `render --profile draft` → `encode --profile draft` (incluye la mezcla) → verificar el MP4 draft con `ffprobe`/`ffmpeg ebur128` y mostrar el video junto con los valores de loudness/true peak de la mezcla → con el OK del usuario, `approve --stage draft`. La aprobación de draft fija el SHA1 de la mezcla; si después cambiás la mezcla, el draft caduca: re-encodeá el draft (los frames se reutilizan por caché) y pedí nueva aprobación. (El QC de video valida resolución nativa: sobre un draft 540×960 reporta falla de resolución esperada; se usa sobre el master.)
+13. **Master (etapa 4):** con el draft aprobado, `render --profile master` → `encode --profile master` (incluye la mezcla aprobada) → QC con `--loudness`. El master ya sale con audio; `mux-audio.js` solo hace falta para re-multiplexar/reemplazar audio aprobado sobre un master existente (por ejemplo, un MP4 mudo o una nueva copia), sin re-renderizar frames, y exige draft vigente con la misma mezcla:
 
 ```powershell
 node kit/mux-audio.js --project projects/<slug>
+# para reemplazar el master canónico con respaldo/verificación/restauración:
+node kit/mux-audio.js --project projects/<slug> --replace
 ```
 
 14. Verificar el MP4 final:
-    - `node kit/qc.js --project projects/<slug>` (QC rápido: resolución, fps, duración, pista de audio; **no mide loudness**).
-    - Loudness y true peak del MP4: medición manual con FFmpeg (no la hace el QC rápido y `qc --strict` es solo para lotes):
+    - `node kit/qc.js --project projects/<slug> --loudness` (QC individual: identidad, perfil, loudness y true peak del audio del MP4; mide o reutiliza `ebur128` y escribe `validation_status`).
+    - `node kit/status.js --project projects/<slug> --json` → confirmar `delivery.verified === true` y revisar `next_allowed`.
+    - **Fallback manual** solo si `qc.js --loudness` no pudo medir o se requiere comprobación independiente:
 
 ```powershell
 ffmpeg -hide_banner -i renders/entrega/<slug>.mp4 -af ebur128=peak=true -f null NUL
 ```
 
-    En la salida, leer `I:` (LUFS integrado) y `Peak:` (true peak) del resumen final. Reportar los valores junto al resto de la entrega.
+    En la salida manual, leer `I:` (LUFS integrado) y `Peak:` (true peak) del resumen final. Reportar los valores junto al resto de la entrega. Si `mux-audio.js --replace` cambió el master, hay que repetir `qc.js --loudness` sobre el archivo nuevo.
 
 ---
 
@@ -338,10 +341,10 @@ ffmpeg -hide_banner -i renders/entrega/<slug>.mp4 -af ebur128=peak=true -f null 
 
 - El video no conoce detalles del diseño sonoro: solo recibe una mezcla.
 - Si el master ya existe, **no se vuelve a abrir el navegador ni se re-renderizan frames**.
-- `kit/mux-audio.js` usa `-c:v copy` y recodifica solo el audio a AAC 192k / 48 kHz. Exige aprobación de draft vigente con la misma mezcla; no sirve para colar una mezcla no aprobada.
+- `kit/mux-audio.js` usa `-c:v copy` y recodifica solo el audio a AAC 192k / 48 kHz. Exige aprobación de draft vigente con la misma mezcla; no sirve para colar una mezcla no aprobada. Toda salida se registra como `operation: "mux"` en `.encodes.json` + sidecar; `--replace` reemplaza el master canónico con temporal verificado por `ffprobe`/SHA1, respaldo `.bak`, registro y restauración ante fallo.
 - `kit/encode.js` incorpora la mezcla configurada en `audio.mix` al crear el draft y el master; si no hay mezcla, el video sale mudo.
 - Si cambia un corte visual, cambia el `visual_hash`: se invalida el draft aprobado; hay que re-sincronizar el audio, re-mezclar y repetir draft/aprobación antes del master.
-- El QC rápido de video (`kit/qc.js`) no mide loudness ni true peak. En piezas individuales esas métricas se miden con `ffmpeg ebur128` sobre la mezcla y sobre el MP4 final (operación manual, §8 paso 14). El QC estricto (`qc --strict`) sí mide el MP4 pero es solo para lotes de más de 2 videos.
+- El QC individual (`node kit/qc.js --project ... --loudness`) mide o reutiliza loudness y true peak del MP4 final y registra `validation_status`; `qc --strict` es solo para lotes de más de 2 videos. La medición manual con `ffmpeg ebur128` queda como fallback (§8 paso 14). Las mediciones de la mezcla WAV las registra `kit/audio.js` en `SOUND_MANIFEST.md`.
 
 ---
 
@@ -359,8 +362,8 @@ ffmpeg -hide_banner -i renders/entrega/<slug>.mp4 -af ebur128=peak=true -f null 
 - [ ] Cada mezcla dura exactamente lo mismo que el video.
 - [ ] Loudness ≈ −14 LUFS; true peak ≤ −1.0 dBTP medidos.
 - [ ] La mezcla elegida está en `project.json` **antes** de aprobar el draft.
-- [ ] Draft aprobado con esa mezcla; master encodado con esa mezcla (mux solo si hizo falta re-multiplexar sin re-render).
-- [ ] Loudness/true peak del MP4 final medidos y reportados.
+- [ ] Draft aprobado con esa mezcla; master encodado con esa mezcla (mux solo si hizo falta re-multiplexar sin re-render; `--replace` con respaldo si se reemplaza el canónico).
+- [ ] Loudness/true peak del MP4 final verificados con `qc.js --loudness` (o fallback manual) y reportados; `status.js` confirma `delivery.verified`.
 - [ ] Se entiende en auriculares y en parlante de teléfono.
 
 ---
@@ -383,8 +386,8 @@ Aplica cuando la pieza usa **únicamente locución/voz provista** (por el usuari
 | Mezcla final WAV 48 kHz, estéreo, duración del video (±0.05 s) | Obligatorio | **Obligatorio** |
 | Loudness ≈ −14 LUFS (rango −15..−13) y true peak ≤ −1.0 dBTP | Obligatorio | **Obligatorio** (medido y reportado) |
 | Gates de aprobación contact → draft → master | Obligatorio | **Obligatorio** (sin cambios) |
-| QC rápido del MP4 final | Obligatorio | **Obligatorio** |
-| Loudness/true peak del MP4 final | Medido y reportado | **Medido y reportado** (manual) |
+| QC del MP4 final (`qc --loudness`) | Obligatorio | **Obligatorio** |
+| Loudness/true peak del MP4 final | Medido y reportado | **Medido con `qc.js --loudness`** (o fallback manual) y reportado |
 | `qc --strict` | Solo lotes >2 videos | **No aplica** en pieza individual |
 | Licencias | Muestras de banco con respaldo | Documentar el origen de la locución tal cual; si la licencia no es verificable, reportarlo como pendiente editorial (no inventar) |
 
@@ -395,8 +398,8 @@ Aplica cuando la pieza usa **únicamente locución/voz provista** (por el usuari
 | Duración, formato, sample rate y canales de locución y mezcla | `ffprobe` (manual) · `kit/audio.js` (automático sobre los `file` registrados en el manifiesto) | Parcial: `audio.js` lo vuelca en `SOUND_MANIFEST.md`; no bloquea sin `--strict` |
 | Duración de la mezcla vs. video (±0.05 s), WAV, 48 kHz, estéreo | `kit/audio.js` (aviso) | Automático (aviso, no bloquea sin `--strict`) |
 | Loudness y true peak de la mezcla | `kit/audio.js` (mide cada mezcla registrada con `ebur128` y lo escribe en `SOUND_MANIFEST.md`) o `ffmpeg ebur128` manual | Automático si la mezcla está en `audio-manifest.json → mixes`; los límites (−15..−13 / ≤ −1.0) solo **fallan** con `--strict`, que en este procedimiento no se usa como gate → el agente debe **leer y reportar** los valores |
-| Loudness y true peak del MP4 final | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null NUL` (manual) | **Manual**; `qc.js` rápido no los mide y `qc --strict` es solo lotes |
-| Resolución, fps, duración, pista de audio del MP4 final | `node kit/qc.js` (rápido), sobre el MP4 final a resolución nativa | Automático (un draft 540×960 reporta falla de resolución esperada) |
+| Loudness y true peak del MP4 final | `node kit/qc.js --project ... --loudness` (mide o reutiliza `ebur128` del MP4; `--strict` solo lotes) | **Automático**; `ffmpeg ebur128` manual queda como fallback si QC no pudo medir |
+| Resolución, fps, duración, pista de audio del MP4 final | `node kit/qc.js --project ... --loudness` (o rápido), sobre el MP4 final a resolución nativa | Automático (un draft 540×960 reporta falla de resolución esperada) |
 | Gates de draft/master y coincidencia de mezcla | `approve.js`, `render.js`, `encode.js`, `mux-audio.js` | Automático |
 
 `kit/audio.js --strict` **no debe usarse como gate** en este procedimiento: con 0–1 muestras y 1 mezcla siempre reporta pendientes por conteo (8–25 muestras, 3–5 mezclas). No significa que el audio esté mal: significa que no aplica el flujo de diseño sonoro.
@@ -419,13 +422,18 @@ Aplica cuando la pieza usa **únicamente locución/voz provista** (por el usuari
    - Si la mezcla no cumple el criterio, corregila y repetí 3–4 (regenerando `SOUND_MANIFEST.md`).
 5. **Declarar la mezcla antes del draft** en `project.json`: `"audio": { "mix": "audio/mixes/<nombre>.wav" }`.
 6. **Draft (etapa 3):** render draft → encode draft (`--profile draft --ext jpg`, incluye el audio) → verificar el MP4 draft con `ffprobe` y mostrar video + valores de loudness/peak de la mezcla → con el OK explícito del usuario, `approve --stage draft`. (No uses `qc.js` rápido sobre el draft: valida resolución nativa y va a reportar 540×960 como falla esperada.)
-7. **Master (etapa 4):** render master → encode master (`--profile master --ext png`, incluye el audio) → QC rápido del MP4 final.
-8. **Medir loudness/true peak del MP4 final** (manual, obligatorio reportarlo):
+7. **Master (etapa 4):** render master → encode master (`--profile master --ext png`, incluye el audio) → QC con `--loudness`:
+   ```powershell
+   node kit/qc.js --project projects/<slug> --loudness
+   node kit/status.js --project projects/<slug> --json
+   ```
+   Confirmar `validation_status: "validated"` y `delivery.verified === true` (si el proyecto no tiene audio, `partial` también es aceptable según QC).
+8. **Loudness/true peak del MP4 final:** los mide o reutiliza `qc.js --loudness` sobre el audio del MP4 (verificá `measurements.loudness.status`). Si configurás `project.json → qc` se aplican umbrales; si no, se informan los valores sin inventar objetivos. Si el MP4 no cumple el criterio operativo (−15..−13 LUFS, true peak ≤ −1.0 dBTP), revisar la mezcla y re-encodear (la compresión AAC puede variar levemente el true peak). **Fallback manual** solo si `qc.js --loudness` no pudo medir:
    ```powershell
    ffmpeg -hide_banner -i renders/entrega/<slug>.mp4 -af ebur128=peak=true -f null NUL
    ```
-   Si el MP4 no cumple loudness/peak esperados, revisar la mezcla y re-encodear (la compresión AAC puede variar levemente el true peak).
-9. **Mux:** solo si hace falta re-multiplexar el audio aprobado sobre un master existente; `mux-audio.js` exige draft vigente con esa misma mezcla y no re-renderiza frames.
+   Tras un `mux-audio.js --replace`, repetir `qc.js --loudness` porque cambia el SHA1 del master.
+9. **Mux:** solo si hace falta re-multiplexar/reemplazar el audio aprobado sobre un master existente; `mux-audio.js` exige draft vigente con esa misma mezcla, no re-renderiza frames y registra `operation: "mux"`. Para reemplazar el master canónico usar `--replace` (respaldo/verificación/restauración) y volver a correr `qc.js --loudness`.
 10. **Dejar registro en `PROJECT.md` (sección Audio):** indicar “Procedimiento aplicado: simplificado (locución provista)”, qué controles se ejecutaron y sus resultados (o dónde están: `SOUND_MANIFEST.md` / reporte), y que no aplican: identidad sonora con capas, 8–25 muestras, 3–5 mezclas, soundboard. En el chat, reportar loudness y true peak medidos.
 
 ### 11.4 Checklist antes de aprobar (simplificado)
@@ -435,7 +443,7 @@ Aplica cuando la pieza usa **únicamente locución/voz provista** (por el usuari
 - [ ] `audio-manifest.json` registra locución y mezcla; `node kit/audio.js` generó `SOUND_MANIFEST.md` sin avisos de formato/duración/loudness/peak en la mezcla.
 - [ ] Loudness de la mezcla ≈ −14 LUFS (−15..−13) y true peak ≤ −1.0 dBTP medidos y reportados.
 - [ ] `project.json → audio.mix` apunta a la mezcla **antes** del draft.
-- [ ] Draft aprobado explícitamente; master encodado con la misma mezcla; QC rápido OK.
-- [ ] Loudness/true peak del MP4 final medidos con `ffmpeg ebur128` y reportados.
+- [ ] Draft aprobado explícitamente; master encodado con la misma mezcla; QC `--loudness` con `validation_status: "validated"` (o `partial` si no hay audio) y `delivery.verified === true` en `status.js`.
+- [ ] Loudness/true peak del MP4 final medidos con `qc.js --loudness` (o fallback `ffmpeg ebur128`) y reportados.
 - [ ] `PROJECT.md` documenta el procedimiento simplificado, controles ejecutados y los que no aplican.
 - [ ] Origen/licencia de la locución documentado tal cual; si no es verificable, reportado como pendiente.

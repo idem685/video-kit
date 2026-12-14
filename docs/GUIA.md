@@ -20,6 +20,8 @@ Contrato obligatorio para agentes: `AGENTS.md`. Audio especializado: `docs/SOUND
 12. [Reglas editoriales y lint](#12-reglas-editoriales-y-lint)
 13. [Limitaciones conocidas y errores frecuentes](#13-limitaciones-conocidas-y-errores-frecuentes)
 14. [Tests y verificación](#14-tests-y-verificación)
+15. [Preflight (diagnóstico de solo lectura)](#15-preflight-diagnóstico-de-solo-lectura)
+16. [Estado consolidado (`status.js`) y entrega verificada](#16-estado-consolidado-statusjs-y-entrega-verificada)
 
 ---
 
@@ -34,14 +36,20 @@ video-kit es un pipeline de render de escenas HTML con Chromium headless (Puppet
 | `approval.js` | Lógica de gates y perfiles: inspección de contact/frames/artefactos, `.approval.json` (v2), registro de encodes, invalidación, resolución de perfiles. |
 | `approve.js` | CLI para registrar/verificar/revocar aprobaciones humanas (`--stage contact|draft`). |
 | `render.js` | Captura frames con Chromium en perfiles `draft`/`master`/`explore`; caché incremental; inyecta datos de escena; aplica gates; telemetría. |
-| `contact.js` | Perfil `contact`: un frame por plano a ≤0.5x + hoja de contactos + `.contact_manifest.json`. |
-| `encode.js` | Codifica frames a MP4 con FFmpeg; valida manifiesto/cobertura/dimensiones; aplica gates; registra artefacto en `.encodes.json`. |
-| `mux-audio.js` | Reemplaza/multiplexa audio en un MP4 existente con `-c:v copy`; exige draft vigente con la misma mezcla. |
-| `qc.js` | QC rápido (`ffprobe`+MD5) por defecto o lote (`--strict`: conteo real de frames, `ebur128`, contact sheet). Reporte JSON. |
+| `contact.js` | Perfil `contact`: selección `--frames` / `approval_frames` / automática (`approval_frames: "auto"`) con `--max-plans`; capturas puras + hoja HTML etiquetada en Chromium + `.contact_manifest.json`; staging seguro. |
+| `contact-plans.js` | Librería pura de selección de planos (`cli`/`config`/`auto`/`default`) con puntos estables, eventos internos, deduplicación, separación mínima y cap estratificado. |
+| `encode.js` | Codifica frames a MP4 con FFmpeg; valida manifiesto/cobertura/dimensiones; aplica gates; registra artefacto en `.encodes.json`; usa `output-profile.js`. |
+| `output-profile.js` | Perfil técnico compartido encode/QC (`h264`, `yuv420p`, BT.709, AAC 48 kHz estéreo). |
+| `mux-audio.js` | Re-multiplexa audio sobre un MP4 existente con `-c:v copy`; exige draft vigente con la misma mezcla; registra `operation: "mux"` y soporta `--replace` seguro con respaldo/restauración. |
+| `qc.js` | QC rápido (`ffprobe` + MD5/SHA1/bytes) con perfil de video/audio, `encode_match`, `validation_status`, `--loudness`/`--remeasure`/`--decode`; `--strict` de lote. |
+| `preflight.js` | Diagnóstico de solo lectura: inventario `assets/`/`candidates/`, placeholders, refs estáticas, audio delegado, `assets-manifest.json`; JSON o resumen. |
+| `status.js` | Estado consolidado de solo lectura: contacto/draft/master, frames, encodes, QC, audio, runs, delivery y `next_allowed`. |
+| `timeline.js` | Validación pura y conservadora de `timeline.json` (capas secuenciales/paralelas, rangos, refs, cues). |
+| `audio-analysis.js` | Análisis de audio de solo lectura: probe, loudness/true peak, silencios, segmentos aproximados y conversiones seg→frames. |
 | `audio.js` | Genera `audio/SOUND_MANIFEST.md` desde `audio/audio-manifest.json`; `--strict` valida flujo completo de diseño sonoro; `--soundboard` opcional. |
 | `check-determinism.js` | Compara el estado de frames (secuencial vs orden aleatorio) sin capturas PNG. |
 | `lint-scenes.js` | Lint editorial + validación de `elements` y subtítulos; bloqueante con exit 1. |
-| `scaffold.js` | Crea proyecto nuevo desde `components/scene-starter` con `project.json`, `PROJECT.md`, `audio-manifest.json` y carpetas. |
+| `scaffold.js` | Crea proyecto nuevo desde `components/scene-starter` con `project.json`, `PROJECT.md`, `audio-manifest.json`, `candidates/` y carpetas; `approval_frames: "auto"`. |
 | `doctor.js` | Verifica Node ≥20, Edge/Chrome, FFmpeg/FFprobe y `puppeteer-core`. |
 
 Dependencia única: `puppeteer-core` (package manager oficial: `pnpm`; ver `README.md`).
@@ -86,13 +94,13 @@ projects/<slug>/
 | `timeline` | `null` | Ruta a `timeline.json` o `null`. El kit lo lee, resuelve `{el}` y lo inyecta como `window.__TIMELINE__`. |
 | `elements` | opcional | Registro de textos/imágenes compartidos (ver §8). |
 | `content` | objeto | `kicker`, `subtitle`, `lines[]`, `closeKicker`, `close`, `disclaimer`: contenido que consume la escena starter. Escenas propias pueden ignorarlo. |
-| `approval_frames` | `[{name,frame}]` | Planos del contact sheet (default del scaffold: inicio/medio/cierre). |
+| `approval_frames` | `[{name,frame}]` \| `"auto"` | Planos del contact sheet. `"auto"` (default de proyectos nuevos) usa selección automática si hay timeline; si no, fallback legacy 3 (inicio/medio/cierre). `[]` equivale a ausente. |
 | `paths` | `{frames, previews, delivery, qc}` | Directorios de salida bajo el proyecto. |
 | `outputs.video` | `renders/entrega/<name>.mp4` | Ruta por defecto del master (encode `master`). |
 | `audio.mix` | `''` | Ruta (relativa al proyecto) de la mezcla; si está configurada, se usa en encode y mux. Un archivo inexistente hace fallar encode/mux. |
 | `tools.ffmpeg` | opcional | Ruta a FFmpeg relativa al proyecto. |
 | `browser.executablePath` | opcional | Fuerza Edge/Chrome. Alternativa: `EDGE_PATH`. |
-| `qc` | opcional | `lufs_target` (-14), `lufs_tolerance` (1.5), `true_peak_max` (-1.0), `duration_tolerance` (0.05). |
+| `qc` | opcional | Umbrales opcionales (`lufs_target`, `lufs_tolerance`, `true_peak_max`, `duration_tolerance` 0.05, `audio_sync_tolerance` 0.1), `expected` para perfil de video/audio y `expected.enforce` (ver §10.2). Si no se declaran objetivos LUFS/true peak, QC los informa sin inventar cumplimiento. |
 
 `config_hash` es el SHA1 del `project.json` completo. `visual_hash` cubre solo la config visual: todas las claves **excepto** `audio`, `approval_frames`, `paths`, `outputs`, `tools`, `browser` y `elements` (este último se integra aparte, §7).
 
@@ -208,15 +216,17 @@ node kit/lint-scenes.js --project <slug|ruta>
 ### `kit/contact.js` (perfil `contact`)
 
 ```
-node kit/contact.js --project projects/<slug> [--frames 0,240,600] [--scale 0.5] [--out <dir>]
+node kit/contact.js --project projects/<slug> [--frames 0,240,600] [--max-plans 12] [--scale 0.5] [--out <dir>]
 ```
 
-- Planos: `--frames` (lista de frames) o `project.json → approval_frames`; si no hay, inicio/medio/cierre.
-- Escala: default 0.5; se limita a 0.1–0.5 (nunca supera 0.5). Captura PNG.
-- Salida (default `renders/previews/plans/`): `plan_01_<name>.png`, …, `plan_contact_sheet.png` (3 columnas, vía FFmpeg) y `.contact_manifest.json`. Limpia `plan_*.png` previos del directorio. Si usás `--out` distinto del default, `approve.js` no encuentra el manifiesto (busca en `renders/previews/plans/`): usalo solo para previews sueltas.
-- La selección efectiva queda registrada en `.contact_manifest.json` (`frames_identity`, `selection_source: "cli"|"config"`, `config_frames_identity`). Con `--frames`, la hoja se aprueba sobre esa selección; la aprobación se invalida si cambia la selección del manifiesto o la configuración de planos vigente (`approval_frames`).
-- Si FFmpeg no puede armar la hoja, el script falla con exit 1 y no deja manifiesto (no se puede aprobar contact).
-- No requiere aprobaciones. Exit 1 si la escena no existe o falla la captura.
+- **Precedencia de planos:** `--frames` (lista manual, precedencia absoluta) > `project.json → approval_frames` array no vacío > automático si `timeline.json` tiene `shots`/`acts`/`subtitles` > fallback legacy 3 (`0`, medio, último). `approval_frames: "auto"` (default en proyectos nuevos) o `[]` habilita el modo automático; `[]` equivale a ausente.
+- **Selección automática (`source: "auto"`, `selector_version: "auto-1"`):** propone puntos técnicos estables (midpoint interior de cada segmento base; eventos de cambio de subtítulo y cues en el punto interior posterior al evento, nunca el frame exacto; descarta eventos sin interior; deduplica y exige separación mínima `max(1, round(fps*0.35))`; bases tienen prioridad sobre eventos). Es una propuesta técnica de revisión, **no** reemplaza el criterio editorial humano; `--frames` permite sobrescribir antes de aprobar. El fallback sin timeline usa `selector_version: "default-1"`.
+- **Tope de planos:** `--max-plans` > `project.json → contact.max_plans` > 12; debe ser entero 1..24 (valor inválido = error explícito, sin corrección silenciosa). Si los candidatos superan el tope se aplica muestreo estratificado determinista preservando primero y último (cuando el tope permite ambos); con tope 1 se elige un único candidato base representativo. Se emite warning informativo.
+- Escala: default 0.5; se limita a 0.1–0.5 (nunca supera 0.5). Capturas individuales PNG puras (sin rótulos).
+- Salida (default `renders/previews/plans/`): `plan_01_<name>.png`, …, `plan_contact_sheet.png` (grilla HTML de 3 columnas ~1150 px renderizada en Chromium, con etiqueta debajo de cada imagen: `#NN · frame NNNN · mm:ss.mmm · name/shot/act · reason`) y `.contact_manifest.json`. Si usás `--out` distinto del default, `approve.js` no encuentra el manifiesto (busca en `renders/previews/plans/`): usalo solo para previews sueltas.
+- **Staging seguro:** capturas y hoja se generan en un directorio temporal; los artefactos/manifiesto anteriores no se reemplazan hasta completar toda la generación. Ante fallo se conservan los anteriores y se limpian solo los temporales.
+- La selección efectiva queda registrada en `.contact_manifest.json`: `frames_identity`, `selection_source: "cli"|"config"|"auto"|"default"`, `config_frames_identity`, `selector_version`/`max_auto_plans` cuando aplica y en `plans[]` `reason`/`shot_id`/`act_id`/`label`. En `auto`/`default`, `approve.js` recomputa la selección con la versión y el tope registrados (`stale_plans` si no coincide o si la versión es desconocida); con `--frames` se conserva la lógica de selección manual y `approval_frames`.
+- No requiere aprobaciones. Exit 1 si la escena no existe, `--max-plans` es inválido o falla captura/hoja.
 
 ### `kit/approve.js`
 
@@ -280,28 +290,46 @@ node kit/encode.js --project projects/<slug> [--profile draft|master] [--frames 
 ### `kit/mux-audio.js`
 
 ```
-node kit/mux-audio.js --project projects/<slug> [--video <mp4>] [--audio <ruta>] [--bitrate 192k] [--out <mp4>]
+node kit/mux-audio.js --project projects/<slug> [--video <mp4>] [--audio <ruta>] [--bitrate 192k] [--out <mp4>] [--replace]
 ```
 
 - **Caso especial:** `encode --profile master` ya incorpora la mezcla configurada en `audio.mix`. `mux-audio.js` es solo para re-multiplexar/reemplazar audio sobre un master existente (por ejemplo, un master mudo o una nueva copia sin re-renderizar frames); no es un paso obligatorio del flujo estándar.
-- Video por defecto: `outputs.video`; audio por defecto: `audio.mix`; salida por defecto: `<video>_audio.mp4`. `--out` no puede ser igual al video de entrada.
+- Video por defecto: `outputs.video`; audio por defecto: `audio.mix`. Sin `--replace`, salida por defecto: `<video>_audio.mp4` (`--out` no puede ser igual al video de entrada); se advierte si la salida no coincide con `outputs.video` y se imprime el comando `qc.js --loudness` siguiente.
 - Gate: exige draft vigente con la misma mezcla (SHA1) — si cambió el audio, bloquea.
 - Usa `-c:v copy`, audio AAC (bitrate configurable, 48 kHz, `-shortest`, `+faststart`). No abre navegador ni renderiza frames.
+- **Registro obligatorio:** toda salida se registra en `renders/entrega/.encodes.json` y `<salida>.encode.json` con `operation: "mux"`, `source_video`, `source_video_sha1`, `audio`, `visual_hash` de frames/contexto y `artifact{sha1,bytes,width,height,duration_sec}`.
+- **`--replace` seguro (Windows incluido):** reemplaza el destino (por defecto el video de entrada / `outputs.video`). Pasos: temporal en el mismo directorio → verificación `ffprobe` (video+audio, duración > 0) + SHA1/bytes → master anterior movido a `<destino>.bak-<pid>-<ts>.mp4` → temporal renombrado al destino → escritura de `.encodes.json` + sidecar → **solo tras registro exitoso** se elimina `.bak`. Si FFmpeg o la verificación fallan se limpia el temporal y el original queda intacto. Si falla el respaldo por bloqueo (`EBUSY`/`EPERM`/`EACCES`) se limpia el temporal y se informa el código. Si falla el rename o el registro se intenta restaurar el `.bak` y el registro previo, informando explícitamente si la restauración también fallara (p. ej. por bloqueo); no se promete atomicidad mágica.
 
 ### `kit/qc.js`
 
 ```
 node kit/qc.js --project projects/<slug> [--strict] [--video <mp4>] [--contacts true|false]
-               [--lufs-target -14] [--lufs-tolerance 1.5] [--true-peak-max -1.0]
+               [--loudness] [--remeasure] [--decode]
+               [--lufs-target <LUFS>] [--lufs-tolerance <LU>] [--true-peak-max <dBTP>]
                [--duration-tolerance 0.05]
 ```
 
-- **Rápido (default):** una pasada de `ffprobe` + MD5 del archivo. Valida existencia, tamaño > 0, resolución y fps esperados, duración ± tolerancia, pista de audio cuando `audio.mix` está configurada y sample rate/canales legibles. Salida: `renders/qc/qc_<archivo>.json`. Exit 1 si falla alguna.
-- **Lote (`--strict`):** agrega `-count_frames` (conteo real de frames), `ebur128` sobre la pista de audio (LUFS + true peak), contact sheet en `renders/previews/qc/contact_sheet.png` (se puede desactivar con `--contacts false`) y fallas estrictas por frames, duración, loudness (±tolerancia del objetivo) y true peak (> máximo). Sin pista de audio, loudness/peak se registran como no aplicables. Exit 1 si hay fallas.
-- `--video` permite analizar otro MP4 (por defecto `outputs.video`; si es ruta relativa se resuelve desde el directorio del proyecto).
-- Campos relevantes del reporte: `mode` (`fast`/`strict`), `strict`, `frames`, `expected_frames`, `duration_sec`, `width`, `height`, `fps`, `video_codec`, `audio`, `audio_expected`, `loudness_lufs`, `loudness_measured`, `true_peak_dbfs`, `size_bytes`, `bitrate_bps`, `md5`, `fast_failures`, `strict_failures`, `warnings`.
-- **`--strict` está prohibido en piezas individuales** (regla operativa): solo lotes de más de 2 videos en una misma ejecución.
+- **Rápido (default):** una pasada de `ffprobe` + identidad (`md5`, `sha1`, `size_bytes` en una sola lectura). Valida checks básicos (existencia/tamaño, resolución, fps, duración ±tolerancia, pista de audio esperada/legible) y perfil de video/audio: `video_codec`, `pix_fmt`, `color_space`/`color_primaries`/`color_transfer`, `audio_codec`/`sample_rate`/`channels`, CFR aproximado (metadatos `avg_frame_rate`/`r_frame_rate`), sincronía audio/video (tolerancia explícita 0.1 s o `qc.audio_sync_tolerance`) y streams inesperados. Los checks de perfil son **bloqueantes** si el archivo coincide con una entrada de `.encodes.json` (`encode_match.state === "matched"`) o si `project.json → qc.expected.enforce === true`; en legacy/custom no registrados son **warnings** (los checks básicos siguen bloqueantes). Los metadatos de color ausentes en el contenedor se reportan `not_verified` (warning), sin inventar valores.
+- **`--loudness`:** agrega/reutiliza `ebur128=peak=true` sobre el audio del MP4 en modo rápido, sin `-count_frames` ni contact sheet. Reutiliza una medición previa de `renders/qc/qc_<archivo>.json` solo si coinciden ruta completa normalizada, `sha1`, `size_bytes`, versión del medidor, parámetros del filtro, versión de FFmpeg e índice de stream de audio, y no se pasó `--remeasure`; nunca reutiliza mediciones de un WAV. `--remeasure` implica `--loudness` e ignora la medición previa.
+- **`--decode`:** agrega decodificación completa con `ffmpeg -v error -i <video> -f null -`. Sin el flag queda `not_executed`.
+- **Umbrales:** si `lufs_target`/`true_peak_max` se configuran (CLI o `project.json → qc`) se aplican; si no existen, se informan LUFS y true peak medidos sin inventar objetivos ni afirmar cumplimiento.
+- **`encode_match`:** `matched` (entrada en `.encodes.json` con misma ruta y SHA1/bytes coincidentes), `identity_mismatch` (misma ruta pero identidad distinta; nunca se degrada a legacy no registrado), `unregistered` (sin entrada; no es discrepancia de identidad).
+- **`validation_status` (precedencia):** `failed` (algún control obligatorio falló) > `not_validated` (identidad no verificable/no registrada o discrepancia con el registro) > `partial` (obligatorios OK pero falta medición relevante, p. ej. audio sin `--loudness`) > `validated` (obligatorios aprobados e identidad verificada). Los checks individuales usan `pass|fail|warning|skipped|not_executed|not_applicable|not_verified`.
+- **Lote (`--strict`):** agrega `-count_frames` (conteo real de frames), `ebur128` sobre la pista de audio, contact sheet en `renders/previews/qc/contact_sheet.png` (`--contacts false` lo desactiva) y fallas estrictas por frames, duración, umbrales configurados y peak. Sin pista de audio, loudness/peak son no aplicables.
+- `--video` permite analizar otro MP4 (por defecto `outputs.video`; ruta relativa al proyecto).
+- Campos legacy conservados: `mode`, `strict`, `frames`, `expected_frames`, `duration_sec`, `width`, `height`, `fps`, `video_codec`, `audio`, `audio_expected`, `loudness_lufs`, `loudness_measured`, `true_peak_dbfs`, `lufs_target`, `lufs_tolerance`, `true_peak_max_dbfs`, `size_bytes`, `bitrate_bps`, `md5`, `fast_failures`, `strict_failures`, `warnings`. Campos nuevos: `schema_version: 2`, `validation_status`, `sha1`, `identity`, `identity_verified`, `encode_match`, `expected`, `measurements.loudness` (status `measured|reused|omitted|failed|not_applicable`), `checks`, `blocking_failures`, `decode_checked`, `decode_ok`, `cfr_approximate`, `audio_sync_delta_sec`, `audio_sync_tolerance_sec`.
+- **`--strict` está prohibido en piezas individuales** (regla operativa): solo lotes de más de 2 videos en una misma ejecución. En piezas individuales el QC final es `node kit/qc.js --project ... --loudness`.
 - `qc.js` **no** ejecuta `blackdetect`, `freezedetect`, `volumedetect` ni determinismo.
+
+### `kit/status.js` (solo lectura)
+
+```
+node kit/status.js --project projects/<slug> [--json] [--no-hash]
+```
+
+- Consolida en un comando: tipo (`A|B|C|new`), etapa, `contact` (incluye `selection_source` y versión/tope), `draft`, cobertura de frames draft/master, encodes verificados por SHA1 (`--no-hash` → `not_verified`), último QC vigente y `validation_status`, `audio.mix`, últimas corridas de `runs.jsonl` (tolera líneas corruptas), `delivery` y `next_allowed`.
+- **Solo lectura estricta:** no escribe archivos/manifiestos/logs, no llama `startRun`, no ejecuta render/encode/qc/lint ni corrige estados. Exit 0 si pudo analizar (aunque haya bloqueos/pendientes); exit 1 si faltan argumentos o `project.json` es inexistente/inválido (diagnóstico por stderr; con `--json` no emite reporte en esos errores de carga).
+- **Estados:** `approved | not_approved | pending | invalid | stale | incomplete | not_verifiable | missing`. Nunca infiere aprobación desde `PROJECT.md`, MP4 sueltos, frames o `runs.jsonl`; reutiliza `approval.js` para todos los gates. El detalle de `delivery.verified` y `next_allowed` está en §16.
 
 ### `kit/check-determinism.js`
 
@@ -354,9 +382,10 @@ node kit/scaffold.js mi-video --duration 20 --title "Título real"
 # (horizontal: --aspect 16x9; otro tamaño: --width/--height; --out para pruebas temporales)
 
 # 1. Editar escena, assets, project.json/PROJECT.md/elements; audio según SOUND_WORKFLOW
+node kit/preflight.js --project projects/mi-video   # diagnóstico de solo lectura (opcional/recomendado)
 node kit/lint-scenes.js --project mi-video          # bloqueante
 
-# 2. Etapa 2 — styleframes/contact sheet
+# 2. Etapa 2 — styleframes/contact sheet (auto si approval_frames="auto" y hay timeline; --frames manual)
 node kit/contact.js --project projects/mi-video
 # → mostrar plan_contact_sheet.png al usuario y pedir aprobación explícita. DETENERSE.
 node kit/approve.js --project projects/mi-video --stage contact   # solo tras el OK
@@ -370,12 +399,15 @@ node kit/approve.js --project projects/mi-video --stage draft     # solo tras el
 # 4. Etapa 4 — master (encode master ya incluye audio.mix si está configurado)
 node kit/render.js --project projects/mi-video --profile master
 node kit/encode.js --project projects/mi-video --profile master --ext png
-node kit/qc.js --project projects/mi-video          # QC rápido del master
+node kit/qc.js --project projects/mi-video --loudness   # QC individual con identidad + loudness
+node kit/status.js --project projects/mi-video --json   # estado consolidado y delivery.verified
 ```
 
+- Al iniciar cada sesión: `git status --short` y `node kit/status.js --project projects/mi-video --json` (solo lectura) reemplazan la reconstrucción manual de manifiestos/encodes/QC/runs.
 - Si el usuario pide cambios en cualquier etapa: aplicalos, regenerá el artefacto de esa etapa y pedí nueva aprobación. Las aprobaciones caducan solas (§6).
 - `encode --profile master` ya incorpora la mezcla configurada en `project.json → audio.mix`. `mux-audio.js` es solo un caso especial para re-multiplexar audio aprobado sobre un master existente (p. ej. master mudo o nueva copia) y exige draft vigente con la misma mezcla; no forma parte de la secuencia estándar.
 - `qc.js` valida contra la resolución nativa del proyecto (`width`×`height`): úsalo sobre el MP4 final. Un draft 540×960 produce una falla de resolución esperada; para el draft, la verificación la hacen `encode.js` + `approve --stage draft` y, si necesitás métricas, `ffprobe`/`ffmpeg ebur128` manuales (§10.3).
+- `encode --profile master` ya incluye `audio.mix`; `mux-audio.js` es solo caso especial. Si hay que reemplazar el master, usar `mux-audio.js --replace` (respaldo/verificación/restauración) y luego re-ejecutar `qc.js --loudness`.
 - Si cambiás solo la mezcla de audio: no re-renderices frames; re-encodeá el draft y pedí nueva aprobación.
 - Si cambia cualquier contenido visual (escena, assets, config visual, timeline o elements), cambia `visual_hash` y se invalida toda la caché de frames del perfil: hay que renderizar el perfil completo (`render --profile master` o `draft`) antes de encodear. `--from/--to` sirve para reanudar o completar un render del mismo estado visual (por ejemplo, tras una interrupción), no para aplicar cambios visuales parciales; el encode siempre valida cobertura completa del manifiesto.
 
@@ -485,8 +517,8 @@ Verificación sin escribir: `node kit/approve.js --project projects/<slug> --sta
 }
 ```
 
-- `.contact_manifest.json` (en `renders/previews/plans/`): `version`, `profile: "contact"`, `visual_hash`, `render_key`, `scale`, `layout`, `output_width/height`, `frames_identity`, `selection_source`, `config_frames_identity`, `plans[{name,frame,file,sha1}]`, `sheet{file,sha1,bytes}`.
-- `.encodes.json` (en `renders/entrega/`): `{ version: 1, entries: [{ profile, out, frames_dir, frames_render_key, frames_list_hash, visual_hash, audio, encode, artifact{sha1,bytes,width,height,duration_sec}, created_at }] }`. Cada MP4 encodado tiene además sidecar `<salida>.encode.json` con la misma entrada.
+- `.contact_manifest.json` (en `renders/previews/plans/`): `version`, `profile: "contact"`, `visual_hash`, `render_key`, `scale`, `layout`, `output_width/height`, `frames_identity`, `selection_source` (`cli|config|auto|default`), `config_frames_identity`, `selector_version`/`max_auto_plans` cuando aplica, `selection_warnings`, `plans[{name,frame,file,sha1,reason?,shot_id?,act_id?,label?}]`, `sheet{file,sha1,bytes}`.
+- `.encodes.json` (en `renders/entrega/`): `{ version: 1, entries: [{ profile, out, operation?, source_video?, source_video_sha1?, frames_dir, frames_render_key, frames_list_hash, visual_hash, audio, encode, artifact{sha1,bytes,width,height,duration_sec}, created_at }] }`. Cada MP4 encodado o muxeado tiene además sidecar `<salida>.encode.json` con la misma entrada; las entradas de mux usan `operation: "mux"` y `profile: "master"`.
 
 ### 7.3 Caché
 
@@ -497,7 +529,7 @@ Verificación sin escribir: `node kit/approve.js --project projects/<slug> --sta
 
 ### 7.4 Telemetría
 
-Cada corrida de `render`, `contact`, `check-determinism`, `encode` y `qc` agrega una línea JSON a `renders/runs.jsonl` (el `blocked` de gates también se registra con `status: "blocked"`):
+Cada corrida de `render`, `contact`, `check-determinism`, `encode` y `qc` agrega una línea JSON a `renders/runs.jsonl` (el `blocked` de gates también se registra con `status: "blocked"`). `preflight.js` y `status.js` son de solo lectura y **no** agregan líneas:
 
 `ts, run_id, script, status (ok|error|interrupted|blocked), exit_code, error, visual_hash, config_hash, render_key, frames_total, frames_cached, frames_rendered, workers, scale, format, wall_ms, browser_launch_ms, page_ready_ms, eval_ms_median, screenshot_ms_median, encode_fps, qc_passes`
 
@@ -591,10 +623,10 @@ Puntos de integración con el pipeline de video:
 
 - La mezcla elegida se declara en `project.json`: `"audio": { "mix": "audio/mixes/<archivo>.wav" }`.
 - **Antes de aprobar el draft**: la mezcla debe estar elegida y presente en `audio.mix`; `encode --profile draft` incluye el audio y la aprobación de draft fija su SHA1. Cambiar la mezcla después caduca el draft (re-encode draft + nueva aprobación).
-- `encode --profile master` incluye el audio configurado en el MP4 final (AAC 192k / 48 kHz estéreo). Si el master ya existe y solo se necesita reemplazar/agregar el audio aprobado, `mux-audio.js` lo hace con `-c:v copy`; exige draft vigente con la misma mezcla.
+- `encode --profile master` incluye el audio configurado en el MP4 final (AAC 192k / 48 kHz estéreo). Si el master ya existe y solo se necesita reemplazar/agregar el audio aprobado, `mux-audio.js` lo hace con `-c:v copy`, registra `operation: "mux"` y soporta `--replace` seguro (respaldo/verificación/restauración); exige draft vigente con la misma mezcla y luego hay que repetir `qc.js --loudness`.
 - Si `audio.mix` está configurado pero el archivo no existe, `encode.js` y `mux-audio.js` fallan. Sin `audio.mix` el video sale mudo.
-- `audio.js --strict` valida el **flujo completo de diseño sonoro** (reglas en SOUND_WORKFLOW §7). Para piezas que solo usan locución provista y no requieren diseño sonoro existe el **procedimiento simplificado** (SOUND_WORKFLOW §11): exime de las reglas de cantidad de muestras/mezclas pero mantiene controles técnicos de locución, mezcla y exportación, con mediciones manuales cuando la herramienta no las hace automáticamente.
-- El QC rápido de video no mide loudness; el estricto (`qc --strict`) sí, pero es solo para lotes. En piezas individuales la medición de loudness/true peak se hace con `ffmpeg ebur128` (ver §10.3).
+- `audio.js --strict` valida el **flujo completo de diseño sonoro** (reglas en SOUND_WORKFLOW §7). Para piezas que solo usan locución provista y no requieren diseño sonoro existe el **procedimiento simplificado** (SOUND_WORKFLOW §11): exime de las reglas de cantidad de muestras/mezclas pero mantiene controles técnicos de locución, mezcla y exportación; las mediciones de mezcla las registra `audio.js` y las del MP4 final `qc.js --loudness`.
+- El QC individual usa `node kit/qc.js --project projects/<slug> --loudness` (mide/reutiliza loudness y true peak del MP4 final); `qc --strict` sigue siendo solo para lotes. `ffmpeg ebur128` manual queda como fallback (§10.3).
 
 ---
 
@@ -611,42 +643,52 @@ Ver referencia en §4 (`kit/encode.js`). Reglas clave:
 
 ### 10.2 QC de video
 
-| | Rápido (`node kit/qc.js`) | Lote (`--strict` / `pnpm qc:strict`) |
+| | Rápido (`node kit/qc.js`) + `--loudness` | Lote (`--strict` / `pnpm qc:strict`) |
 |---|---|---|
 | Uso | **Toda pieza individual** (MP4 final a resolución nativa del proyecto) | **Solo lotes de más de 2 videos** en una misma ejecución |
-| Pasadas | 1 `ffprobe` (sin contar frames) + MD5 del archivo | `ffprobe -count_frames` + `ebur128` (si hay audio) + contact sheet |
-| Valida | existe, tamaño > 0, resolución y fps esperados, duración ±0.05 s, pista de audio presente si `audio.mix` está configurado, sample rate/canales legibles | lo anterior + frames reales vs `total_frames`, LUFS integrado vs objetivo ±tolerancia, true peak vs máximo |
-| Loudness / true peak | **No los mide** | Sí, sobre la pista de audio del MP4 |
-| Contact sheet | No | Sí (`renders/previews/qc/contact_sheet.png`), salvo `--contacts false` |
-| Exit | 1 si falla alguna validación rápida | 1 si falla cualquier validación estricta |
-| Reporte | `renders/qc/qc_<archivo>.json` (`mode: "fast"`) | mismo path (`mode: "strict"`) |
+| Pasadas | 1 `ffprobe` + identidad (MD5/SHA1/bytes en una lectura); `--loudness` agrega `ebur128` (o lo reutiliza) sin contar frames ni hoja | `ffprobe -count_frames` + `ebur128` (si hay audio) + contact sheet |
+| Valida | estructura básica + perfil video/audio (codec, pix_fmt, color, AAC/SR/canales, CFR aprox., sync, streams), `encode_match` y `validation_status` | lo anterior + frames reales vs `total_frames`, umbrales de loudness/peak configurados |
+| Loudness / true peak | Con `--loudness`: mide el audio del MP4; reutiliza medición previa válida por ruta/SHA1/bytes/versión/parámetros/FFmpeg; `--remeasure` fuerza; umbrales solo si configurados | Sí, sobre la pista de audio del MP4 |
+| Contact sheet | No (salvo `--contacts true`) | Sí (`renders/previews/qc/contact_sheet.png`), salvo `--contacts false` |
+| Exit | 1 si falla un control obligatorio (básico, perfil bloqueante, decode/loudness solicitados) | 1 si falla cualquier validación bloqueante |
+| Reporte | `renders/qc/qc_<archivo>.json` (`schema_version: 2`, `mode: "fast"`) | mismo path (`mode: "strict"`) |
 
 La resolución esperada por `qc.js` es siempre `project.json → width × height` (nativa): un draft 540×960 o un video de otra resolución reporta falla de resolución esperada. `frames` en el modo rápido se toma de metadatos (`nb_frames`) si existen; puede ser `null` y no se compara con `total_frames`. No ejecuta `blackdetect`, `freezedetect`, `volumedetect` ni determinismo.
 
-### 10.3 Loudness y true peak fuera del QC rápido (operación manual)
+`validation_status` tiene precedencia `failed > not_validated > partial > validated`: solo hay `validated` con todos los controles obligatorios aplicables aprobados e identidad verificada contra `.encodes.json`; con audio sin `--loudness` queda `partial`; sin registro/identidad verificable o con `identity_mismatch` queda `not_validated`. `--no-hash` en `status.js` no reemplaza esta verificación.
 
-Cuando la pieza es individual y se necesita verificar loudness/true peak del MP4 final (o de una mezcla), se mide con FFmpeg y se reporta el resultado; no es automático desde `qc.js` en modo rápido:
+### 10.3 Loudness y true peak del MP4 final
+
+En una pieza individual, ejecutá:
+
+```powershell
+node kit/qc.js --project projects/<slug> --loudness
+```
+
+Mide `ebur128=peak=true` sobre el audio del MP4 final, registra LUFS y true peak en `renders/qc/qc_<archivo>.json` (`measurements.loudness.status: "measured"`) y, en corridas posteriores sobre el mismo archivo, reutiliza la medición (`status: "reused"`, `reused: true`) sin volver a ejecutar `ebur128` si coinciden ruta normalizada completa, SHA1, bytes, versión del medidor, filtro y versión de FFmpeg; `--remeasure` fuerza una medición nueva. Si configurás `project.json → qc` (`lufs_target`, `lufs_tolerance`, `true_peak_max`) se aplican como umbrales; si no los configurás, se informan los valores medidos sin inventar objetivos. Criterio operativo de entrega: ≈ −14 LUFS (rango −15..−13) y true peak ≤ −1.0 dBTP.
+
+**Fallback manual** (solo si `qc.js --loudness` no pudo medir o se requiere comprobación independiente):
 
 ```powershell
 ffmpeg -hide_banner -i renders/entrega/mi-video.mp4 -af ebur128=peak=true -f null NUL
 ```
 
-(En Linux/macOS: `-f null /dev/null`.) En la salida buscar el resumen final `Integrated loudness … I: -14.0 LUFS` y `True peak … Peak: -3.8 dBFS` (dBFS de `ebur128=peak=true` se usa como true peak en dBTP). Criterio de entrega: ≈ −14 LUFS (rango operativo −15..−13) y true peak ≤ −1.0 dBTP. Para mezclas WAV, `node kit/audio.js --project ...` (sin `--strict`) también mide cada mezcla registrada en `audio-manifest.json` y escribe los valores en `SOUND_MANIFEST.md`.
+Para mezclas WAV, `node kit/audio.js --project ...` (sin `--strict`) mide cada mezcla registrada en `audio-manifest.json` y escribe los valores en `SOUND_MANIFEST.md`; no hace falta repetir `ffprobe`/`ebur128` sobre la misma mezcla si no cambió.
 
 ### 10.4 Entrega
 
-- Video final: `renders/entrega/<slug>.mp4` (o `project.json → outputs.video`).
-- QC: `renders/qc/qc_<archivo>.json`.
-- Previews: `renders/previews/` (planes, contact sheet).
-- Audio: `audio/mixes/`, `audio/audio-manifest.json`, `audio/SOUND_MANIFEST.md`.
-- Documento del proyecto: `PROJECT.md` (estado creativo y próximo paso; el estado técnico se consulta en los registros).
+- Video final canónico: `renders/entrega/<slug>.mp4` (o `project.json → outputs.video`).
+- Verificación de entrega: `node kit/status.js --project projects/<slug> --json` → `delivery.verified === true` solo si el canónico existe, coincide con `project.outputs.video`, tiene entrada `profile: "master"` (encode o mux) con SHA1/bytes coincidentes en `.encodes.json`, aprobación `draft` vigente con mismo `visual_hash` y reporte QC vigente con `identity.sha1` coincidente y `validation_status: "validated"` (o `"partial"` solo si el proyecto no tiene audio). Otros MP4 en `renders/entrega/` se listan como `alternates` (`draft`, `mux_alternate`, `master_alternate`, `unregistered`).
+- Reemplazo seguro del master: `node kit/mux-audio.js --project projects/<slug> --replace` (gate draft con misma mezcla; temporal + `ffprobe` + SHA1/bytes + `.bak` + rename + registro + eliminación de `.bak`; ante fallo restaura/intenta restaurar e informa); después re-ejecutar `qc.js --loudness`. Sin `--replace` la salida `<video>_audio.mp4` se registra como alterno y se advierte que no es el canónico.
+- QC: `renders/qc/qc_<archivo>.json`; Previews: `renders/previews/`; Audio: `audio/mixes/`, `audio/audio-manifest.json`, `audio/SOUND_MANIFEST.md`.
+- Documento del proyecto: `PROJECT.md` (estado creativo y próximo paso; el estado técnico se consulta con `status.js` y los registros).
 - Reportar al usuario: duración, frames, resolución, loudness y true peak (cuando corresponda), tamaño, MD5 y ruta.
 
 ---
 
 ## 11. Estado técnico y recuperación de contexto
 
-No existe `STATUS.md` ni CLI de estado: el estado técnico se reconstruye de los registros persistidos. El estado **creativo** (decisiones, pendientes, próximo paso) vive en `PROJECT.md`.
+No existe `STATUS.md` (documento manual): el estado técnico se consulta con `node kit/status.js --project projects/<slug> --json` (solo lectura, ver §16) y con los registros persistidos. El estado **creativo** (decisiones, pendientes, próximo paso) vive en `PROJECT.md`. `status.js` consolida gates de `approval.js`, cobertura de frames, encodes verificados por SHA1, QC vigente, `audio.mix`, últimas corridas de `runs.jsonl` y `delivery.verified`; nunca infiere aprobaciones desde `PROJECT.md` ni MP4 sueltos.
 
 ### 11.1 Qué se puede verificar y qué no
 
@@ -705,11 +747,11 @@ Antes de tocar archivos, `git status --short` y revisar mtimes recientes en el p
 
 ```
 Estado — <slug>
-- Tipo: A (flujo actual) | B (legacy/parcial) | C (fuera de flujo/scripts locales)
-- Verificado: contact <vigente/falta/caducó: motivo>; draft <…>; frames <n/total o sin manifiesto>; master <existe/no>; QC <reporte/no>
+- Tipo: A (flujo actual) | B (legacy/parcial) | C (fuera de flujo/scripts locales) | new
+- Verificado (`node kit/status.js --project projects/<slug> --json`): contact <estado>; draft <estado>; frames <n/total>; master <estado>; QC <estado/validation_status>; delivery.verified <true/false>
 - Documental (no verificado): <decisiones de PROJECT.md, reportes locales, entregas previas>
 - No reconstruible: <lo que falte>
-- Próximo paso permitido: <etapa/acción> — Acciones prohibidas: <ej. render master, approve, tocar archivos>
+- Próximo paso permitido (`next_allowed`): <operación/comando/requires_human> — Acciones prohibidas: <ej. render master, approve, tocar archivos>
 ```
 
 ---
@@ -774,12 +816,13 @@ Solo datos narrativos reales: coordenadas geográficas reales, una fecha histór
 - Archivos ≥ 5 MB se identifican por tamaño + mtime: una edición que conserve exactamente ambos podría no detectarse.
 - Un update de navegador o de `puppeteer-core` cambia `renderer_id` → cambia `render_key` (invalida caché y aprobaciones que dependan de frames; hay que re-renderizar).
 - `approve.js` no autentica decisiones humanas; solo valida registros/artefactos.
-- `qc.js` no ejecuta `blackdetect`/`freezedetect`/`volumedetect` ni determinismo; el QC rápido no mide loudness/true peak.
+- `qc.js` no ejecuta `blackdetect`/`freezedetect`/`volumedetect` ni determinismo; sin `--loudness` el QC rápido no mide loudness/true peak. Los metadatos de color ausentes en el contenedor se reportan `not_verified` (warning).
 - `--strict` de `qc.js` es solo para lotes; `audio.js --strict` es para el flujo completo de diseño sonoro (las piezas de solo locución usan el procedimiento simplificado de SOUND_WORKFLOW §11).
+- `status.js --no-hash` omite SHA1 de artefactos (encode/QC/delivery quedan `not_verified`/no verificados); no reemplaza la verificación real de entrega.
 - No hay renderizado parcial por elements: cualquier cambio de contenido invalida todos los frames.
 - `elements`: solo `text` e `image`; `text` no admite hijos HTML; `image` solo en `<img>`; sin plantillas/interpolación; hidratación en `DOMContentLoaded` o `__applyElements()`.
 - El lint de `data-el` con hijos HTML es por regex; la hidratación en navegador es la verificación autoritativa.
-- No hay CLI de estado ni `STATUS.md`: la reconstrucción es por registros + `approve --check`.
+- No hay `STATUS.md` manual: el estado se consulta con `kit/status.js` (solo lectura) y los registros; `status.js` nunca infiere aprobaciones.
 - Windows: un MP4 abierto en un reproductor bloquea el encode/mux (usar otro `--out` o cerrarlo).
 - FFmpeg/FFprobe: se buscan en orden `project.json tools.ffmpeg` → `FFMPEG` → `tools/` del kit → `project/tools` → `project/build/tools` → PATH.
 
@@ -797,9 +840,107 @@ Solo datos narrativos reales: coordenadas geográficas reales, una fecha histór
 
 ## 14. Tests y verificación
 
-- `pnpm test` ejecuta `node --test` sobre `tests/` (no renderiza escenas; genera videos sintéticos cortos con FFmpeg en un directorio temporal):
-  - `tests/qc-modes.test.js` (6 tests): QC rápido vs `--strict`, conteo de frames, resolución, audio esperado, duración.
+- `pnpm test` ejecuta `node --test` sobre `tests/` (no renderiza escenas; genera fixtures sintéticos con FFmpeg en directorios temporales fuera del repo):
+  - `tests/contact-plans.test.js` (9 tests): selección pura `--frames`/config/auto/default, eventos, separación mínima y cap.
+  - `tests/contact-auto.test.js` (5 tests): contact automático, hoja etiquetada, gates de selección y staging seguro.
+  - `tests/output-profile.test.js` (2 tests): constantes compartidas encode/QC.
+  - `tests/qc-modes.test.js` (12 tests): QC rápido vs `--strict`, perfil, `validation_status`, loudness medida/reutilizada, `--decode`, identidad.
   - `tests/elements.test.js` (8 tests): texto compartido, imagen compartida y estilos por aparición, rutas/escape, subtítulos, lint de elements, consistencia contact/render/determinism, caché/hashes, aprobaciones, regresión sin elements.
+  - `tests/gates-regression.test.js` (6 tests): gates de draft/master, audio efectivo, selección `--frames` de contact.
+  - `tests/timeline.test.js` (8 tests): validación pura de capas, rangos, refs `{el}`, cues y coherencia con el proyecto.
+  - `tests/audio-analysis.test.js` (6 tests): conversiones seg→frames, probe, loudness, silencios y análisis aproximado.
+  - `tests/preflight.test.js` (18 tests): CLI, inventario, audio delegado, `assets-manifest.json`, solo lectura y errores.
+  - `tests/status.test.js` (5 tests): estados de todo el ciclo, legacy, JSON corrupto, `--no-hash`, errores CLI y solo lectura.
+  - `tests/mux-delivery.test.js` (5 tests): mux registrado como alterno, `--replace` exitoso/fallo FFmpeg/fallo registro con restauración y `delivery.verified`.
+  - `tests/e2e-workflow.test.js` (1 test): flujo integral scaffold → preflight → contact auto → invalidación → draft/master/QC reutilizado → mux replace → status delivery.
+  - Total actual: 85 tests.
 - `pnpm lint` = `node kit/lint-scenes.js` (global, bloqueante).
 - `node kit/doctor.js` verifica el entorno.
 - Los tests y el lint no deben ejecutarse sobre producciones reales para probar cambios: usar copias temporales fuera de `projects/` o los fixtures de `tests/`.
+
+---
+
+## 15. Preflight (diagnóstico de solo lectura)
+
+`kit/preflight.js` es un diagnóstico previo/de apoyo que **orquesta y agrega** información sin reparar nada. Delegación: carga de proyecto y binarios en `project.js`; `elements`/data-el/refs `{el}` en `elements.js`; estructura de timeline en `timeline.js`; inspección de audio/silencios en `audio-analysis.js`. El inventario de `assets/` y `candidates/`, referencias estáticas de escena, duplicados, placeholders y `assets-manifest.json` son responsabilidad de preflight.
+
+### Uso y opciones CLI
+
+```powershell
+node kit/preflight.js --project projects/<slug> [--json] [--no-audio] [--no-hash]
+                      [--silence-db -35] [--silence-min 0.25]
+                      [--max-hash-bytes 52428800] [--assets-only]
+```
+
+| Flag | Default | Efecto |
+|---|---|---|
+| `--project` | requerido | Directorio del proyecto con `project.json`. |
+| `--json` | `false` | stdout contiene **solo** JSON estructurado (`schema_version: 1`); diagnóstico humano solo si no se usa. |
+| `--no-audio` | `false` | Omite `probeAudio`/`analyzeAudioFile`: no mide ni analiza audio, marca `skipped`/`checked: false` (la existencia de `audio.mix` y `source_audio.file` se sigue reportando). |
+| `--no-hash` | `false` | No calcula SHA1 de assets; `sha1: null`, `hash_skipped: true`, sin duplicados por hash. |
+| `--silence-db` | `-35` | Umbral dB pasado a `silencedetect` para `timeline.source_audio.file`. |
+| `--silence-min` | `0.25` | Duración mínima de silencio en segundos para `silencedetect`. |
+| `--max-hash-bytes` | `52428800` | Archivos mayores no se hashean (`hash_skipped: true`); se informa en `info`. |
+| `--assets-only` | `false` | Diagnóstico rápido de assets/candidates + `assets-manifest.json` + referencias faltantes estáticas; omite placeholders y validaciones de proyecto, `elements`, `timeline` y audio. Conserva el chequeo de existencia de la escena configurada. |
+
+### Códigos de salida y `--json`
+
+- Exit `0`: `summary.blocking === 0` (puede haber warnings, info, pendientes humanos o no verificables).
+- Exit `1`: existe al menos un `blocking`, o argumentos inválidos (`--project` faltante, números inválidos), o `project.json` inexistente/JSON inválido.
+- **Argumentos o proyecto inválidos:** el diagnóstico va por `stderr`, `stdout` queda vacío y el exit es `1`. Con `--json` **no** se emite un JSON de reporte en esos casos de error de carga/CLI.
+- **Proyecto cargado con `--json`:** `stdout` es únicamente el JSON (`schema_version: 1`, `tool: "preflight"`, `generated_at`, `project`, `summary`, `checks`, `assets`, `audio`, `timeline`, `pending_human`, `not_verifiable`), sin texto adicional. Sin `--json`, imprime un resumen humano compacto de 10–25 líneas.
+
+### Severidades
+
+| Campo | Significado |
+|---|---|
+| `blocking` | Problema que impide dar el proyecto por listo: escena o `audio.mix`/timeline configurados inexistentes, errores de `elements`, `timeline` o refs `{el}`, `audio.mix` con duración distinta del proyecto (±0.05 s) o inspección fallida. |
+| `warning` | Requiere atención pero no bloquea: placeholders del starter o `PROJECT.md`, duplicados SHA1, archivos de `assets/` sin referencia estática detectable, `unsupported`, referencias estáticas rotas de escena, `source_audio` faltante o advertencias del análisis de audio, `assets-manifest.json` inválido/inestructurado. |
+| `info` | Información no bloqueante (p. ej. timeline ausente, gaps de acts, hashes omitidos por tamaño). |
+| `pending_human` | Decisión que requiere una persona: p. ej. ítems de `assets-manifest.json` con `verified !== true`. No afecta el exit code. |
+| `not_verifiable` | Declaración explícita de lo que el programa no puede verificar: identidad visual de personas/lugares, derechos/licencias reales y calidad estética/editorial. |
+
+### Inventario de assets
+
+Enumera archivos regulares de `assets/` y `candidates/` (omite ocultos), con `path` relativo al proyecto, `source_root: "assets" | "candidates"`, `kind`, `format`, `bytes`, dimensiones en imágenes PNG/JPEG por cabecera, `sha1` (según `--no-hash`/`--max-hash-bytes`), `referenced_by`, grupos `duplicates` por SHA1, `missing`, `unreferenced` y `unsupported` (cabecera PNG/JPEG inválida o archivo vacío). También detecta placeholders conocidos del starter (`content.lines` y bloques sin completar de `PROJECT.md`) y referencias estáticas locales en HTML/CSS/JS de `scene/`.
+
+**Referencias contempladas para `referenced_by`:** `elements` de tipo image (`src`), `timeline.source_audio.file`/`timeline.mix.file` si apuntan a `assets/`/`candidates/`, y referencias estáticas de escena (`src=`, `href=`, `url(...)` y tokens locales con extensión hacia `assets/`/`candidates/`), resolviendo relativo al proyecto y al archivo de escena.
+
+**Límites del análisis estático (importante):** no puede ver rutas construidas dinámicamente en JS (concatenaciones, variables, `fetch`, imports con alias, URLs calculadas), HTML inyectado en runtime, rutas en atributos `data-*`, nombres sin extensión o con caracteres fuera de la heurística, archivos ocultos ni recursos externos por CDN. Por lo tanto, `assets.unreferenced` significa **“sin referencia estática detectable”**, no “archivo que nunca se usa”. Puede haber falsos positivos de desuso y falsos negativos de referencias rotas; la verificación definitiva es humana/editorial. Los archivos de `candidates/` no se incluyen en `unreferenced` (son candidatos por definición).
+
+### Audio y `assets-manifest.json`
+
+- **`audio.mix`:** solo verifica existencia, `probeAudio` y coincidencia de duración con el proyecto (±0.05 s). **No ejecuta `ebur128` ni mide loudness/true peak de la mezcla**; eso sigue siendo responsabilidad de `kit/audio.js` y de `qc.js` para el MP4 final.
+- **`timeline.source_audio.file`:** si existe y no se pasa `--no-audio`, delega en `audio-analysis.js` (`analyzeAudioFile`), conservando warnings, parámetros de silencios (`short` <0.5 s vs. `long` ≥0.5 s) y `voice_segments_approx` con `approximate: true, editorial: false`. Es una referencia técnica aproximada, nunca un corte editorial automático.
+- **`assets-manifest.json` (opcional, raíz del proyecto):** si existe se valida de forma tolerante: JSON inválido, `assets` no-array, ítems no objeto y campos con tipo inválido (`id`, `file`, `kind`, `role`, `status`, `source`, `author`, `url`, `license`, `verified`, `appearances`) son `warning` no bloqueantes; `file` inexistente o ruta inválida también son warning. Los ítems usados/asignados (o sin estado candidato/descartado) con `verified !== true` se listan en `pending_human` con su contexto; los candidatos/descartados no referenciados no se marcan pendientes. El manifiesto no verifica derechos reales ni identidad ni inventa datos faltantes.
+
+### Solo lectura: qué garantiza y qué no
+
+- **Garantiza:** no crear ni modificar archivos dentro del proyecto, no generar miniaturas/renders, no escribir manifiestos, logs ni `renders/runs.jsonl`, no modificar `project.json`/`timeline.json`/`elements`, no lanzar Chromium y no ejecutar FFmpeg con salida a archivo. Usa `fs` en modo lectura (`existsSync`, `statSync`, `readdirSync`, `readFileSync`, `openSync(..., 'r')`, `readSync`, `closeSync`) y solo procesos externos de solo lectura vía `audio-analysis.js`: `ffprobe` a stdout y `ffmpeg` con `-f null NUL`/`/dev/null` para `ebur128`/`silencedetect`.
+- **No garantiza:** que el proyecto sea correcto editorialmente, que las identidades de personas/lugares sean correctas, que existan permisos de publicación (solo registra lo declarado), que la calidad visual/artística sea adecuada ni que las referencias estáticas representen todo el uso real en runtime. No repara ni corrige problemas: solo informa. No sustituye las aprobaciones humanas, el lint, `audio.js`, `qc.js` ni la revisión visual.
+
+---
+
+## 16. Estado consolidado (`status.js`) y entrega verificada
+
+```powershell
+node kit/status.js --project projects/<slug> [--json] [--no-hash]
+```
+
+`kit/status.js` es estrictamente de solo lectura: no escribe archivos/manifiestos/logs, no llama `startRun`, no ejecuta render/encode/qc/lint y no corrige estados. Exit `0` si analizó el proyecto (aunque haya bloqueos/pendientes); exit `1` si faltan argumentos o `project.json` no existe/es inválido (diagnóstico por `stderr`, sin JSON en `stdout`).
+
+**Información reportada:** `project {name,type,stage,outputs_video,audio_mix}`; `contact {status,selection_source,selector_version,max_auto_plans,...}`; `draft {status,frames,audio,...}`; `master {status,frames,encode,...}`; `encodes {registry,entries con verified/SHA1/bytes}`; `qc {status,validation_status,current,identity_match,loudness,canonical}`; `audio.mix`; `runs` (últimas corridas válidas de `renders/runs.jsonl`, tolerando líneas corruptas); `delivery`; `blockers`/`blocked`; `allowed`; `next_allowed {operation,command,requires_human,reason}`.
+
+**Vocabulario de estados:** `approved | not_approved | pending | invalid | stale | incomplete | not_verifiable | missing`. Regla dura: nunca se infiere aprobación desde `PROJECT.md`, desde la existencia de un MP4 o frames sueltos, ni desde `runs.jsonl`; solo vale el registro validado por `approval.js`. Nunca un QC se reporta vigente si el SHA1/bytes actuales del MP4 no coinciden con `identity` del reporte.
+
+**Tipos:** `A` (artefactos/registros del flujo actual), `B` (legacy/parcial: v1, manifiestos viejos, frames sueltos), `C` (fuera de flujo/scripts locales) o `new` (sin artefactos en `renders/`).
+
+**`delivery.verified === true` requiere todo:**
+1. El master canónico (`project.outputs.video`) existe.
+2. Tiene una entrada `profile: "master"` (encode o mux) con `out` coincidente y SHA1/bytes coincidentes en `.encodes.json` (con `--no-hash` esto queda `not_verified` y no se verifica).
+3. La aprobación `draft` está vigente y `visual_hash` del master coincide con el `visual_hash` aprobado en draft.
+4. Existe un reporte QC vigente para el mismo camino con `identity.sha1` (y bytes si están) coincidente y `validation_status: "validated"` — o `"partial"` solo si el proyecto no tiene audio configurado.
+
+**Alternos en `renders/entrega/`:** todo MP4 que no sea el canónico se lista en `delivery.alternates` con `classification`: `draft` (entrada profile draft), `mux_alternate` (entrada operation mux), `master_alternate` (otra entrada master) o `unregistered` (sin registro). Un alterno nunca cuenta como master entregado.
+
+`next_allowed` indica la próxima operación permitida con comando exacto y `requires_human` (p. ej. `contact.js`/`render.js`/`encode.js`/`qc.js`/`approve.js --stage contact|draft`/`deliver`), reutilizando `approval.js` (`checkStage`, `checkRenderGate`, `checkEncodeGate`, `inspectContact`, `inspectFrames`, `draftContext`, `resolveAudio`).

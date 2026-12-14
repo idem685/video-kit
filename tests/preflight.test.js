@@ -341,8 +341,10 @@ test('assets-manifest.json opcional: tolerante, pending_human, nunca bloqueante'
   fs.writeFileSync(manifestPath, JSON.stringify({
     version: 1,
     assets: [
-      { id: 'IMG_FOTO', file: 'assets/photos/foto.png', verified: false, source: '', license: '' },
-      { id: 'IMG_EXTRA', file: 'assets/photos/extra.png', verified: true, source: 'Fuente', license: 'CC0' }
+      { id: 'IMG_FOTO', file: 'assets/photos/foto.png', kind: 'image', role: 'photo', status: 'assigned', verified: false, source: '', license: '' },
+      { id: 'IMG_EXTRA', file: 'assets/photos/extra.png', kind: 'image', role: 'photo', status: 'assigned', verified: true, source: 'Fuente', license: 'CC0', appearances: [{ shot: 's01' }] },
+      { id: 'IMG_CAND', kind: 'image', status: 'candidate', verified: false },
+      { id: 'IMG_BAD', file: 'assets/photos/no-existe.png', status: 'assigned', verified: 'si' }
     ]
   }, null, 2));
   const withManifest = runPreflightJson(dir);
@@ -350,10 +352,212 @@ test('assets-manifest.json opcional: tolerante, pending_human, nunca bloqueante'
   assert.strictEqual(withManifest.json.summary.blocking, 0);
   assert.ok(withManifest.json.pending_human.some(item => item.id === 'assets_manifest.IMG_FOTO'));
   assert.ok(!withManifest.json.pending_human.some(item => item.id === 'assets_manifest.IMG_EXTRA'));
+  assert.ok(!withManifest.json.pending_human.some(item => item.id === 'assets_manifest.IMG_CAND'));
+  assert.ok(withManifest.json.pending_human.some(item => item.id === 'assets_manifest.IMG_BAD'));
+  assert.ok(withManifest.json.checks.some(check => check.area === 'assets_manifest' && check.code === 'field_invalid' && check.severity === 'warning'));
+  assert.ok(withManifest.json.checks.some(check => check.area === 'assets_manifest' && check.code === 'file_missing' && check.severity === 'warning'));
 
   fs.writeFileSync(manifestPath, '{ json inválido');
   const invalid = runPreflightJson(dir);
   assert.strictEqual(invalid.status, 0, invalid.output);
   assert.strictEqual(invalid.json.summary.blocking, 0);
   assert.ok(invalid.json.checks.some(check => check.code === 'invalid' && check.area === 'assets_manifest' && check.severity === 'warning'));
+});
+
+test('errores de argumentos y proyecto inválido: exit 1, stderr y stdout vacío con --json', () => {
+  // Sin --project: error de uso por stderr, sin JSON.
+  const noProject = spawnSync(process.execPath, [PREFLIGHT, '--json'], { encoding: 'utf8', cwd: ROOT });
+  assert.strictEqual(noProject.status, 1);
+  assert.strictEqual(noProject.stdout, '');
+  assert.match(noProject.stderr, /Uso: node kit\/preflight\.js --project/);
+
+  // Argumento numérico inválido con proyecto válido.
+  const badArg = spawnSync(process.execPath, [PREFLIGHT, '--project', validDir, '--json', '--max-hash-bytes', 'abc'], {
+    encoding: 'utf8',
+    cwd: ROOT
+  });
+  assert.strictEqual(badArg.status, 1);
+  assert.strictEqual(badArg.stdout, '');
+  assert.match(badArg.stderr, /Argumento inválido --max-hash-bytes: abc/);
+
+  // Directorio sin project.json.
+  const missingDir = path.join(TMP, 'no-existe-proyecto');
+  const missing = spawnSync(process.execPath, [PREFLIGHT, '--project', missingDir, '--json'], {
+    encoding: 'utf8',
+    cwd: ROOT
+  });
+  assert.strictEqual(missing.status, 1);
+  assert.strictEqual(missing.stdout, '');
+  assert.match(missing.stderr, /No encuentro project\.json/);
+
+  // project.json inválido (JSON roto).
+  const corruptDir = path.join(TMP, 'project-json-invalido');
+  fs.mkdirSync(corruptDir, { recursive: true });
+  fs.writeFileSync(path.join(corruptDir, 'project.json'), '{ json roto');
+  const corrupt = spawnSync(process.execPath, [PREFLIGHT, '--project', corruptDir, '--json'], {
+    encoding: 'utf8',
+    cwd: ROOT
+  });
+  assert.strictEqual(corrupt.status, 1);
+  assert.strictEqual(corrupt.stdout, '');
+  assert.ok(corrupt.stderr.trim().length > 0);
+});
+
+test('--no-audio omite efectivamente el análisis de audio y lo refleja como skipped', () => {
+  const dir = writeProject(path.join(TMP, 'no-audio'), { mix: 'audio/mixes/mezcla.wav' });
+  // Fuente larga sin silencios: sin --no-audio debe generar warning de análisis.
+  makePatternWav(path.join(dir, 'audio', 'sources', 'voz.wav'), [{ type: 'tone', duration: 4 }]);
+
+  const analyzed = runPreflightJson(dir);
+  assert.strictEqual(analyzed.status, 0, analyzed.output);
+  assert.strictEqual(analyzed.json.audio.source.checked, true);
+  assert.ok(analyzed.json.audio.source.analysis);
+  assert.ok(analyzed.json.checks.some(check => check.area === 'audio' && check.code === 'source_no_silences_detected'));
+
+  const skipped = runPreflightJson(dir, ['--no-audio']);
+  assert.strictEqual(skipped.status, 0, skipped.output);
+  assert.strictEqual(skipped.json.audio.mix.exists, true);
+  assert.strictEqual(skipped.json.audio.mix.checked, false);
+  assert.strictEqual(skipped.json.audio.mix.skipped, true);
+  assert.ok(!Object.prototype.hasOwnProperty.call(skipped.json.audio.mix, 'probe'));
+  assert.strictEqual(skipped.json.audio.source.exists, true);
+  assert.strictEqual(skipped.json.audio.source.checked, false);
+  assert.strictEqual(skipped.json.audio.source.skipped, true);
+  assert.strictEqual(skipped.json.audio.source.analysis, undefined);
+  assert.deepStrictEqual(skipped.json.audio.warnings, []);
+  assert.ok(!skipped.json.checks.some(check => check.area === 'audio'));
+});
+
+test('--assets-only inventaría assets y omite validaciones de proyecto, elements, timeline y audio', () => {
+  const dir = writeProject(path.join(TMP, 'assets-only'), {
+    mix: 'audio/mixes/no-existe.wav',
+    contentLines: ['Primera línea de contenido', 'Segunda línea de contenido', 'Tercera línea de contenido'],
+    timeline: {
+      acts: [
+        { id: 'a1', start: 0, end: 40 },
+        { id: 'a2', start: 30, end: 60 }
+      ]
+    }
+  });
+  const cfgPath = path.join(dir, 'project.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.elements.foto.src = 'assets/photos/foto-missing.png';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+
+  const full = runPreflightJson(dir);
+  assert.strictEqual(full.status, 1, full.output);
+  assert.ok(full.json.checks.some(check => check.area === 'elements' && check.severity === 'blocking'));
+  assert.ok(full.json.checks.some(check => check.area === 'timeline' && check.code === 'timeline.acts.overlap'));
+  assert.ok(full.json.checks.some(check => check.area === 'audio' && check.code === 'mix_missing'));
+  assert.ok(full.json.checks.some(check => check.code === 'placeholder_content_lines'));
+
+  const assetsOnly = runPreflightJson(dir, ['--assets-only']);
+  assert.strictEqual(assetsOnly.status, 0, assetsOnly.output);
+  assert.strictEqual(assetsOnly.json.summary.blocking, 0);
+  assert.ok(assetsOnly.json.assets.inventory.length >= 2);
+  assert.ok(assetsOnly.json.assets.inventory.some(entry => entry.path === 'assets/photos/extra.png'));
+  assert.ok(!assetsOnly.json.checks.some(check => ['elements', 'timeline', 'audio'].includes(check.area)));
+  assert.ok(!assetsOnly.json.checks.some(check => check.code === 'placeholder_content_lines'));
+  assert.strictEqual(assetsOnly.json.audio.mix, null);
+  assert.strictEqual(assetsOnly.json.audio.source, null);
+});
+
+test('--max-hash-bytes omite el hash de archivos por encima del límite y lo informa', () => {
+  const result = runPreflightJson(validDir, ['--max-hash-bytes', '100']);
+  assert.strictEqual(result.status, 0, result.output);
+  const foto = result.json.assets.inventory.find(entry => entry.path === 'assets/photos/foto.png');
+  assert.ok(foto.bytes > 100);
+  assert.strictEqual(foto.sha1, null);
+  assert.strictEqual(foto.hash_skipped, true);
+  assert.ok(result.json.checks.some(check => check.area === 'assets' && check.code === 'hash_skipped' && check.severity === 'info'));
+  assert.deepStrictEqual(result.json.assets.duplicates, []);
+});
+
+test('imagen corrupta y archivo vacío se clasifican como unsupported con warning no bloqueante', () => {
+  const dir = writeProject(path.join(TMP, 'unsupported'), { mix: '' });
+  fs.writeFileSync(path.join(dir, 'assets', 'photos', 'corrupta.png'), Buffer.from('no-es-un-png'));
+  fs.writeFileSync(path.join(dir, 'assets', 'photos', 'vacia.png'), Buffer.alloc(0));
+  const result = runPreflightJson(dir);
+  assert.strictEqual(result.status, 0, result.output);
+  assert.strictEqual(result.json.summary.blocking, 0);
+  const unsupportedPaths = result.json.assets.unsupported.map(item => item.path);
+  assert.ok(unsupportedPaths.includes('assets/photos/corrupta.png'));
+  assert.ok(unsupportedPaths.includes('assets/photos/vacia.png'));
+  const corrupta = result.json.assets.inventory.find(entry => entry.path === 'assets/photos/corrupta.png');
+  assert.strictEqual(corrupta.kind, 'image');
+  assert.strictEqual(corrupta.format, 'png');
+  assert.strictEqual(corrupta.width, null);
+  assert.strictEqual(corrupta.height, null);
+  assert.ok(result.json.checks.some(check => check.area === 'assets' && check.code === 'unsupported' && check.severity === 'warning'));
+});
+
+test('referencias estáticas rotas de escena se informan como faltantes con warning', () => {
+  const dir = writeProject(path.join(TMP, 'broken-scene-ref'), { mix: '' });
+  fs.appendFileSync(
+    path.join(dir, 'scene', 'index.html'),
+    '\n<img src="../assets/photos/rota.png" alt="">\n'
+  );
+  const result = runPreflightJson(dir);
+  assert.strictEqual(result.status, 0, result.output);
+  assert.strictEqual(result.json.summary.blocking, 0);
+  assert.ok(result.json.checks.some(check => check.area === 'assets' && check.code === 'missing_scene_refs' && check.severity === 'warning'));
+  const missing = result.json.assets.missing.find(item => item.where === 'scene:scene/index.html' && item.src === '../assets/photos/rota.png');
+  assert.ok(missing, JSON.stringify(result.json.assets.missing));
+  assert.strictEqual(missing.resolved, 'assets/photos/rota.png');
+});
+
+test('assets-manifest.json con estructura inválida es warning no bloqueante', () => {
+  const dir = writeProject(path.join(TMP, 'manifest-structure'), { mix: '' });
+  const manifestPath = path.join(dir, 'assets-manifest.json');
+
+  fs.writeFileSync(manifestPath, JSON.stringify({ version: 1, assets: 'no-es-un-array' }));
+  const badTop = runPreflightJson(dir);
+  assert.strictEqual(badTop.status, 0, badTop.output);
+  assert.strictEqual(badTop.json.summary.blocking, 0);
+  assert.ok(badTop.json.checks.some(check => check.area === 'assets_manifest' && check.code === 'invalid_structure' && check.severity === 'warning'));
+
+  fs.writeFileSync(manifestPath, JSON.stringify({ version: 1, assets: [null] }));
+  const badItem = runPreflightJson(dir);
+  assert.strictEqual(badItem.status, 0, badItem.output);
+  assert.strictEqual(badItem.json.summary.blocking, 0);
+  assert.ok(badItem.json.checks.some(check => check.area === 'assets_manifest' && check.code === 'item_invalid' && check.severity === 'warning'));
+  assert.deepStrictEqual(badItem.json.pending_human, []);
+});
+
+test('timeline.source_audio.file inexistente se informa como warning y faltante', () => {
+  const dir = writeProject(path.join(TMP, 'source-missing'), {
+    mix: '',
+    timeline: { source_audio: { file: 'audio/sources/no-existe.wav' } }
+  });
+  const result = runPreflightJson(dir);
+  assert.strictEqual(result.status, 0, result.output);
+  assert.strictEqual(result.json.summary.blocking, 0);
+  assert.strictEqual(result.json.audio.source.exists, false);
+  assert.strictEqual(result.json.audio.source.checked, false);
+  assert.strictEqual(result.json.audio.source.analysis, undefined);
+  assert.ok(result.json.checks.some(check => check.area === 'audio' && check.code === 'source_missing' && check.severity === 'warning'));
+  assert.ok(result.json.assets.missing.some(item => item.where === 'timeline.source_audio.file' && item.src === 'audio/sources/no-existe.wav'));
+});
+
+test('audio.mix con duración incorrecta es blocking (tolerancia ±0.05 s)', () => {
+  const dir = writeProject(path.join(TMP, 'mix-duration-mismatch'), { mix: 'audio/mixes/mezcla.wav' });
+  makePatternWav(path.join(dir, 'audio', 'mixes', 'mezcla.wav'), [{ type: 'tone', duration: 1 }]);
+  const result = runPreflightJson(dir);
+  assert.strictEqual(result.status, 1, result.output);
+  assert.ok(result.json.summary.blocking >= 1);
+  assert.strictEqual(result.json.audio.mix.exists, true);
+  assert.strictEqual(result.json.audio.mix.checked, true);
+  assert.strictEqual(result.json.audio.mix.duration_ok, false);
+  assert.ok(result.json.checks.some(check => check.area === 'audio' && check.code === 'mix_duration_mismatch' && check.severity === 'blocking'));
+});
+
+test('solo lectura también con fixture bloqueado: árbol idéntico antes y después', () => {
+  const dir = writeProject(path.join(TMP, 'blocked-readonly'), { mix: 'audio/mixes/no-existe.wav' });
+  const before = snapshotTree(dir);
+  const result = runPreflightJson(dir);
+  assert.strictEqual(result.status, 1, result.output);
+  assert.ok(result.json.summary.blocking >= 1);
+  const afterSnap = snapshotTree(dir);
+  assert.deepStrictEqual(afterSnap, before, 'preflight bloqueado no debe escribir ni modificar archivos');
+  assert.strictEqual(fs.existsSync(path.join(dir, 'renders', 'runs.jsonl')), false);
 });

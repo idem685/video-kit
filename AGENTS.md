@@ -18,11 +18,11 @@ Antes de modificar o renderizar algo:
 2. Consultá `docs/GUIA.md` (fuente de verdad técnica y operativa); si la pieza tiene audio, `docs/SOUND_WORKFLOW.md`.
 3. Leé `projects/<slug>/PROJECT.md` (contexto creativo).
 4. Inspeccioná `project.json`, `timeline.json` (si existe) y la escena.
-5. Verificá el estado real: `git status --short`; `node kit/approve.js --project projects/<slug> --stage contact --check` y `--stage draft --check`; manifiestos `renders/frames/**/.render_manifest.json`; `renders/entrega/.encodes.json`; `renders/qc/`; últimas líneas de `renders/runs.jsonl`.
-6. Identificá la etapa actual y el tipo de producción (compatible con el flujo actual, legacy/parcial o fuera del flujo; ver `docs/GUIA.md` §11).
+5. Verificá el estado real con `git status --short` y `node kit/status.js --project projects/<slug> --json` (solo lectura: consolida approvals, frames, encodes, QC, audio, runs y delivery; nunca infiere aprobación). Si necesitás detalle de una etapa: `approve.js --check` y los registros (`renders/.approval.json`, manifiestos, `.encodes.json`, `renders/qc/`, `renders/runs.jsonl`).
+6. Identificá la etapa actual, el tipo de producción y `next_allowed` desde `status.js` (compatible con el flujo actual, legacy/parcial, fuera del flujo o nuevo; ver `docs/GUIA.md` §11 y §16).
 7. Informá en 4–6 líneas: etapa observada, evidencia verificada, información que es solo documental, siguiente paso permitido y acciones prohibidas. Después esperá instrucción.
 
-Nunca infieras una aprobación histórica por un comentario en `PROJECT.md` ni por la existencia de un MP4: la única aprobación vigente es un registro válido en `renders/.approval.json` verificado con `approve.js --check`.
+Nunca infieras una aprobación histórica por un comentario en `PROJECT.md`, por la existencia de un MP4, frames sueltos o `runs.jsonl`: la única aprobación vigente es un registro válido en `renders/.approval.json` verificado por `status.js`/`approve.js --check`. Antes de construir o revisar una producción, `node kit/preflight.js --project projects/<slug> --json` diagnostica faltantes/inventario (solo lectura).
 
 ## 3. Reglas innegociables
 
@@ -49,11 +49,13 @@ Nunca infieras una aprobación histórica por un comentario en `PROJECT.md` ni p
 ## 5. Referencia rápida (detalle, flags y defaults en `docs/GUIA.md` §4)
 
 ```powershell
-node kit/scaffold.js <slug> --duration <seg> --title "Título real"   # proyecto nuevo
+node kit/scaffold.js <slug> --duration <seg> --title "Título real"   # proyecto nuevo (approval_frames: "auto")
 node kit/doctor.js                                                    # diagnóstico del entorno
 pnpm test                                                             # tests del kit (no renderiza)
+node kit/preflight.js --project projects/<slug> --json                # diagnóstico de solo lectura
+node kit/status.js --project projects/<slug> --json                   # estado consolidado de solo lectura
 node kit/lint-scenes.js --project <slug>                              # validación bloqueante
-node kit/contact.js --project projects/<slug>                         # etapa 2: styleframes
+node kit/contact.js --project projects/<slug>                         # etapa 2: styleframes (auto/manual --frames, --max-plans)
 # → mostrar y pedir aprobación explícita; recién con el OK:
 node kit/approve.js --project projects/<slug> --stage contact
 node kit/render.js --project projects/<slug> --profile draft --format jpeg   # etapa 3
@@ -62,8 +64,9 @@ node kit/encode.js --project projects/<slug> --profile draft --ext jpg
 node kit/approve.js --project projects/<slug> --stage draft
 node kit/render.js --project projects/<slug> --profile master        # etapa 4
 node kit/encode.js --project projects/<slug> --profile master --ext png
-node kit/qc.js --project projects/<slug>                              # QC rápido (MP4 final nativo)
-# mux-audio.js es solo caso especial (master mudo/re-multiplexado); encode master ya incluye audio.mix
+node kit/qc.js --project projects/<slug> --loudness                   # QC individual (perfil + loudness)
+# entrega verificada: status.js → delivery.verified === true
+# mux-audio.js es caso especial; para reemplazar el master canónico: mux-audio.js --replace y re-QC
 ```
 
 - **Exploración (opcional):** `node kit/render.js --project projects/<slug> --profile explore --from X --to Y --scale 0.25`. Sin gate; sus frames nunca se encodean como draft/master.
@@ -71,11 +74,12 @@ node kit/qc.js --project projects/<slug>                              # QC rápi
 - **Etapas:** 1 exploración → 2 contact/styleframes (se aprueba **composición**, no coreografía: escena final estática con assets definitivos, sin animaciones complejas; documentar intención de movimiento en `PROJECT.md`) → 3 draft completo 540×960 con movimiento, timing y audio → 4 master 1080×1920, QC y entrega.
 - **Gates:** draft exige contact vigente; master exige draft vigente; encode draft exige contact; encode master exige draft; `mux-audio.js` exige draft vigente con la misma mezcla. Aprobaciones independientes por etapa. Los parámetros de compresión del master son libres; cambios visuales invalidan contact y draft; cambios de audio o del MP4 revisado invalidan solo draft (`docs/GUIA.md` §6).
 - **Elements:** textos e imágenes reutilizables en `project.json → elements`, referenciados con `data-el="id"`; subtítulos con `{ "el": "id" }`; `src` relativo a la raíz (`assets/...`); hidratación compartida en render/contact/check-determinism; cada aparición conserva su composición en HTML/CSS/JS; integrado en `visual_hash` (`docs/GUIA.md` §8).
-- **QC:** `node kit/qc.js` = rápido (<1 s; `ffprobe` + MD5; resolución, fps, duración ±0.05 s, pista de audio). `--strict` / `pnpm qc:strict` = lote (conteo real de frames, `ebur128`, contact sheet): **prohibido en piezas individuales**, solo lotes de más de 2 videos. El QC rápido **no** mide loudness ni true peak: en piezas individuales se verifica con `ffmpeg ebur128` (operación manual; `docs/GUIA.md` §10).
+- **Contact/entrega:** `contact.js` usa selección automática si `approval_frames: "auto"` y hay timeline (propuesta técnica; la decisión editorial sigue humana) o `--frames`/`approval_frames` manual; la hoja HTML etiquetada se genera en staging seguro. `status.js` verifica `delivery.verified` contra `.encodes.json` + draft vigente + QC vigente; `mux-audio.js --replace` reemplaza el master con respaldo/restauración y debe seguirse de `qc.js --loudness` (`docs/GUIA.md` §16).
+- **QC:** `node kit/qc.js` = rápido (identidad MD5/SHA1/bytes + perfil + `encode_match`/`validation_status`); `--loudness` mide/reutiliza loudness y true peak del MP4 final (recomendado en toda pieza individual); `--decode` verifica decodificación completa. `--strict` / `pnpm qc:strict` = lote (conteo real de frames, `ebur128`, contact sheet): **prohibido en piezas individuales**, solo lotes de más de 2 videos. `ffmpeg ebur128` manual queda como fallback si `qc.js --loudness` no pudo medir (`docs/GUIA.md` §10).
 - **Audio:** con diseño sonoro, aplicá `docs/SOUND_WORKFLOW.md` completo (`node kit/audio.js --project ... --strict` bloqueante). Si solo hay locución provista sin diseño sonoro, aplicá el **procedimiento simplificado** (`docs/SOUND_WORKFLOW.md` §11): exime muestras/mezclas, mantiene controles técnicos de locución, mezcla y exportación, y exige documentar qué se ejecutó y qué no aplica. `encode --profile draft|master` ya incorpora la mezcla configurada en `audio.mix`; `mux-audio.js` es solo para casos especiales de re-multiplexado sobre un master existente (exige draft vigente con la misma mezcla).
 - **Assets y candidatos:** los recursos en evaluación viven en `projects/<slug>/candidates/` (fuera de `assets/`). Solo los definitivos/asignados van a `assets/`; todo archivo dentro de `assets/` participa de `visual_hash` y cualquier cambio invalida frames y aprobaciones.
 - **Determinismo:** `node kit/check-determinism.js --project <slug> --samples N`, solo a pedido o ante sospecha concreta.
-- **No existe:** render parcial por elements, `blackdetect`/`freezedetect`/`volumedetect` en `qc.js`, `--force`, CLI de estado, autenticación automática de aprobaciones humanas, hash por frame.
+- **No existe:** render parcial por elements, `blackdetect`/`freezedetect`/`volumedetect` en `qc.js`, `--force`, autenticación automática de aprobaciones humanas, hash por frame.
 
 ## 6. Reglas editoriales (obligatorias; texto completo y lint en `docs/GUIA.md` §12)
 
@@ -89,5 +93,5 @@ node kit/qc.js --project projects/<slug>                              # QC rápi
 
 - Un solo `projects/<slug>/PROJECT.md` (plantilla en scaffold): contexto creativo, decisiones aprobadas/pendientes/descartadas/cambios solicitados, intención de movimiento, assets, restricciones, estado creativo y próximo paso. No es un manual técnico ni duplica aprobaciones, frames o QC.
 - No crees `ART_DIRECTION.md`, `STORYBOARD.md`, `QA_REPORT.md`, `FINAL_QC_REPORT.md`, `AUDIO_DESIGN.md`, `AUDIO_PROPOSALS.md` ni `STATUS.md` salvo pedido explícito. `audio/SOUND_MANIFEST.md` es generado por `kit/audio.js`.
-- Estado técnico (aprobaciones, frames, artefactos, QC): se consulta en `renders/.approval.json`, manifiestos, `.encodes.json`, `renders/qc/` y `approve.js --check` (`docs/GUIA.md` §11).
+- Estado técnico (aprobaciones, frames, artefactos, QC, entrega): se consulta con `node kit/status.js --project projects/<slug> --json` y en los registros (`renders/.approval.json`, manifiestos, `.encodes.json`, `renders/qc/`, `renders/runs.jsonl`) (`docs/GUIA.md` §11, §16).
 - Reportá al usuario en 4–6 líneas (estado, hallazgos, siguiente paso). En entregas: duración, frames, resolución, loudness y true peak cuando correspondan, tamaño y MD5.

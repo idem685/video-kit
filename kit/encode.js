@@ -32,6 +32,15 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { arg, loadProject, computeHashes, findFfmpeg, startRun } = require('./project');
 const approval = require('./approval');
+const {
+  PIX_FMT,
+  COLOR_SPACE,
+  COLOR_PRIMARIES,
+  COLOR_TRANSFER,
+  AUDIO_CODEC,
+  AUDIO_SAMPLE_RATE,
+  AUDIO_CHANNELS
+} = require('./output-profile');
 
 const project = loadProject();
 const ext = String(arg('ext', 'png')).toLowerCase().replace('jpeg', 'jpg');
@@ -228,11 +237,11 @@ const args = [
 if (audio) args.push('-i', audio);
 args.push(
   '-c:v', 'libx264', '-preset', preset, '-crf', crf,
-  '-pix_fmt', 'yuv420p',
-  '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+  '-pix_fmt', PIX_FMT,
+  '-colorspace', COLOR_SPACE, '-color_primaries', COLOR_PRIMARIES, '-color_trc', COLOR_TRANSFER,
   '-movflags', '+faststart'
 );
-if (audio) args.push('-c:a', 'aac', '-b:a', bitrate, '-ar', '48000', '-ac', '2', '-shortest');
+if (audio) args.push('-c:a', AUDIO_CODEC, '-b:a', bitrate, '-ar', String(AUDIO_SAMPLE_RATE), '-ac', String(AUDIO_CHANNELS), '-shortest');
 args.push(out);
 
 console.log(`Encode ${profile}: ${path.relative(process.cwd(), framesDir)} -> ${path.relative(process.cwd(), out)}`);

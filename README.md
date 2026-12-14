@@ -34,13 +34,14 @@ pnpm test          # tests del kit (no renderiza escenas)
 ## Quickstart
 
 ```powershell
-# 1. Crear proyecto (9:16 por defecto; --aspect 16x9 para horizontal)
+# 1. Crear proyecto (9:16 por defecto; --aspect 16x9 para horizontal; approval_frames: "auto")
 node kit/scaffold.js mi-video --duration 20 --title "Mi video"
+node kit/preflight.js --project mi-video --json   # diagnóstico de solo lectura (opcional/recomendado)
 
 # 2. Editar escena (scene/), project.json/PROJECT.md, elements y assets; audio si aplica
 node kit/lint-scenes.js --project mi-video
 
-# 3. Etapa 2 — contact sheet/styleframes: mostrar y pedir aprobación explícita
+# 3. Etapa 2 — contact sheet/styleframes (auto si hay timeline; --frames 0,240,... lo sobrescribe)
 node kit/contact.js --project projects/mi-video
 node kit/approve.js --project projects/mi-video --stage contact   # solo con el OK del usuario
 
@@ -52,10 +53,11 @@ node kit/approve.js --project projects/mi-video --stage draft     # solo con el 
 # 5. Etapa 4 — master 1080x1920 y entrega
 node kit/render.js --project projects/mi-video --profile master
 node kit/encode.js --project projects/mi-video --profile master --ext png
-node kit/qc.js --project projects/mi-video
+node kit/qc.js --project projects/mi-video --loudness   # QC individual con perfil + loudness
+node kit/status.js --project projects/mi-video --json   # estado consolidado + delivery.verified
 ```
 
-`encode --profile master` ya incorpora el audio configurado en `project.json → audio.mix`. `mux-audio.js` es solo un caso especial para re-multiplexar audio aprobado sobre un master existente (por ejemplo, un master mudo o una nueva copia); no es un paso obligatorio del flujo.
+`encode --profile master` ya incorpora el audio configurado en `project.json → audio.mix`. `mux-audio.js` es solo un caso especial para re-multiplexar o reemplazar audio aprobado sobre un master existente; para reemplazar el master canónico usá `--replace` (respaldo/verificación/restauración) y luego repetí `qc.js --loudness`.
 
 Sin aprobación explícita del usuario sobre el artefacto mostrado no se avanza de etapa. Los gates son técnicos y no tienen `--force`; el detalle completo está en `docs/GUIA.md` §3–§6.
 
@@ -63,12 +65,13 @@ Sin aprobación explícita del usuario sobre el artefacto mostrado no se avanza 
 
 ```
 video-kit/
-  kit/            motor: render, contact, approve/approval, encode, mux, qc, audio,
-                  elements, lint, check-determinism, scaffold, doctor, project
+  kit/            motor: scaffold, preflight, timeline, audio-analysis, contact/contact-plans,
+                  approve/approval, render, encode/output-profile, mux, qc, status, audio,
+                  elements, lint, check-determinism, doctor, project
   components/     scene-starter (base de proyectos nuevos) y soundboard opcional
   docs/           GUIA.md (operativa), SOUND_WORKFLOW.md (audio) y PRODUCTION_BRIEF_TEMPLATE.md
   projects/       una carpeta por video (demos y producciones)
-  tests/          tests de qc y elements (node --test)
+  tests/          suite del kit (node --test; fixtures temporales)
   tools/          FFmpeg/FFprobe locales (no versionados)
 ```
 
@@ -93,6 +96,8 @@ Un proyecto nuevo nace con: `project.json`, `PROJECT.md`, `scene/index.html`, `c
 
 ## Notas
 
-- QC rápido (`qc`) es el de toda pieza individual y valida contra la resolución nativa del proyecto (el master; sobre un draft 540×960 reporta falla de resolución esperada). `--strict`/`qc:strict` es solo para lotes de más de 2 videos.
-- `pnpm test` no renderiza escenas: genera fixtures cortos en un directorio temporal.
+- Contact: `approval_frames: "auto"` (default en proyectos nuevos) propone puntos técnicos estables desde `timeline.json` y los etiqueta en `plan_contact_sheet.png`; `--frames`/`approval_frames` mandan siempre y la aprobación sigue siendo humana. `--max-plans` (1..24) controla el tope.
+- QC individual: `node kit/qc.js --project projects/<slug> --loudness` valida identidad SHA1/bytes, perfil de video/audio, `encode_match`/`validation_status` y loudness/true peak del MP4 final (reutiliza medición previa por SHA1; `--remeasure` fuerza; `--decode` agrega decodificación completa). Valida contra la resolución nativa del proyecto (el master); `--strict`/`qc:strict` es solo para lotes de más de 2 videos.
+- Estado y entrega: `node kit/status.js --project projects/<slug> --json` (solo lectura) consolida aprobaciones, frames, encodes, QC, audio, corridas y `delivery.verified`/`next_allowed`. `preflight.js` diagnostica faltantes e inventario antes de producir.
+- `pnpm test` no renderiza escenas: genera fixtures sintéticos cortos en un directorio temporal.
 - No se versionan `renders/`, `node_modules/` ni binarios de `tools/` (`.gitignore`).

@@ -37,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { computeHashes } = require('./project');
+const { resolveContactSelection, SELECTOR_VERSION, DEFAULT_SELECTOR_VERSION } = require('./contact-plans');
 
 const APPROVAL_VERSION = 2;
 const CONTACT = 'contact';
@@ -45,6 +46,8 @@ const MASTER = 'master';
 const EXPLORE = 'explore';
 const CONTACT_SELECTION_CLI = 'cli';
 const CONTACT_SELECTION_CONFIG = 'config';
+const CONTACT_SELECTION_AUTO = 'auto';
+const CONTACT_SELECTION_DEFAULT = 'default';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -243,6 +246,36 @@ function inspectContact(project) {
     if (manifest.config_frames_identity && manifest.config_frames_identity !== configIdentity) {
       return fail('stale_plans', 'Cambiaron los planos declarados en approval_frames. Regenerá el contact sheet para revisar los planos actuales.');
     }
+  } else if (selectionSource === CONTACT_SELECTION_AUTO || selectionSource === CONTACT_SELECTION_DEFAULT) {
+    const expectedSelector = selectionSource === CONTACT_SELECTION_AUTO ? SELECTOR_VERSION : DEFAULT_SELECTOR_VERSION;
+    if (manifest.selector_version !== expectedSelector) {
+      return fail(
+        'stale_plans',
+        `La versión del selector de planos (${manifest.selector_version === undefined ? 'ausente' : manifest.selector_version}) no es reproducible por el kit actual (${expectedSelector}). Regenerá el contact sheet y mostralo de nuevo.`
+      );
+    }
+    if (selectionSource === CONTACT_SELECTION_AUTO
+      && (!Number.isInteger(manifest.max_auto_plans) || manifest.max_auto_plans < 1 || manifest.max_auto_plans > 24)) {
+      return fail('stale_plans', 'El contact automático no registra un max_auto_plans válido (entero 1..24). Regenerá el contact sheet.');
+    }
+    let expected;
+    try {
+      expected = resolveContactSelection(project, {
+        framesArg: null,
+        maxAutoPlans: manifest.max_auto_plans
+      });
+    } catch (error) {
+      return fail('stale_plans', `No se pudo reproducir la selección de planos: ${error.message} Regenerá el contact sheet.`);
+    }
+    if (expected.source !== selectionSource || expected.selector_version !== manifest.selector_version) {
+      return fail('stale_plans', 'Cambió el modo de selección de planos (approval_frames o estructura del timeline). Regenerá el contact sheet.');
+    }
+    if (selectionSource === CONTACT_SELECTION_AUTO && expected.max_auto_plans !== manifest.max_auto_plans) {
+      return fail('stale_plans', 'Cambió el tope de planos automáticos respecto del manifiesto. Regenerá el contact sheet.');
+    }
+    if (framesIdentityHash(expected.frames) !== manifest.frames_identity) {
+      return fail('stale_plans', 'La selección automática de planos cambió respecto de la hoja generada. Regenerá el contact sheet.');
+    }
   } else {
     return fail('invalid', `Origen de selección de planos desconocido (${selectionSource}). Regenerá el contact sheet con kit/contact.js.`);
   }
@@ -256,7 +289,7 @@ function inspectContact(project) {
     }
   }
   if (!manifest.sheet || !manifest.sheet.file) {
-    return fail('invalid', 'La hoja de contactos no se generó (ffmpeg falló). Regenerala con kit/contact.js.');
+    return fail('invalid', 'La hoja de contactos no se generó. Regenerala con kit/contact.js.');
   }
   const sheet = path.join(paths.root, manifest.sheet.file);
   if (!fs.existsSync(sheet) || !fs.statSync(sheet).size) {
@@ -812,6 +845,10 @@ module.exports = {
   DRAFT,
   MASTER,
   EXPLORE,
+  CONTACT_SELECTION_CLI,
+  CONTACT_SELECTION_CONFIG,
+  CONTACT_SELECTION_AUTO,
+  CONTACT_SELECTION_DEFAULT,
   RENDER_PROFILES,
   approvalPath,
   readApprovals,
