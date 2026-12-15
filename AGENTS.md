@@ -50,9 +50,11 @@ Nunca infieras una aprobación histórica por un comentario en `PROJECT.md`, por
 
 ```powershell
 node kit/scaffold.js <slug> --duration <seg> --title "Título real"   # proyecto nuevo (approval_frames: "auto")
+# con biblioteca de marca: node kit/scaffold.js <slug> --brand lo-que-dicen
 node kit/doctor.js                                                    # diagnóstico del entorno
 pnpm test                                                             # tests del kit (no renderiza)
 node kit/preflight.js --project projects/<slug> --json                # diagnóstico de solo lectura
+node kit/audio-cues.js --project projects/<slug>                      # cues de locución antes de timeline.json
 node kit/status.js --project projects/<slug> --json                   # estado consolidado de solo lectura
 node kit/lint-scenes.js --project <slug>                              # validación bloqueante
 node kit/contact.js --project projects/<slug>                         # etapa 2: styleframes (auto/manual --frames, --max-plans)
@@ -95,3 +97,12 @@ node kit/qc.js --project projects/<slug> --loudness                   # QC indiv
 - No crees `ART_DIRECTION.md`, `STORYBOARD.md`, `QA_REPORT.md`, `FINAL_QC_REPORT.md`, `AUDIO_DESIGN.md`, `AUDIO_PROPOSALS.md` ni `STATUS.md` salvo pedido explícito. `audio/SOUND_MANIFEST.md` es generado por `kit/audio.js`.
 - Estado técnico (aprobaciones, frames, artefactos, QC, entrega): se consulta con `node kit/status.js --project projects/<slug> --json` y en los registros (`renders/.approval.json`, manifiestos, `.encodes.json`, `renders/qc/`, `renders/runs.jsonl`) (`docs/GUIA.md` §11, §16).
 - Reportá al usuario en 4–6 líneas (estado, hallazgos, siguiente paso). En entregas: duración, frames, resolución, loudness y true peak cuando correspondan, tamaño y MD5.
+
+## 8. Reglas operativas para futuras producciones
+
+- **Cronómetro desde el inicio:** inicializá `projects/<slug>/production_metrics.json` al comenzar la producción, antes del análisis del proyecto y del diagnóstico técnico. Registrá timestamps reales al iniciar y finalizar cada etapa. No reconstruyas tiempos con `mtime` ni los estimes retrospectivamente. Las etapas no ejecutadas deben figurar como omitidas y sin duración ficticia; una etapa en curso no se presenta como completada.
+- **Política de ejecución de tests:** si solo trabajás dentro de `projects/` y no modificaste código del motor (`kit/`), dependencias ni tests, no ejecutes `pnpm test` completo. Ejecutá `pnpm test` únicamente cuando edites `kit/`, dependencias o `tests/`.
+- **Orden de sincronización de audio:** como primer paso del análisis de locución, ejecutá `node kit/audio-cues.js --project <slug>` para generar `audio/locution_cues.json` antes de redactar `timeline.json`. Usá `major_pauses` y `minor_pauses` para ubicar los saltos de párrafo e internos, pero anclá el corte o reveal visual en `speech_regions[].video_start_frame` (donde empieza realmente la siguiente frase, no en el punto medio `video_cut_frame`), salvo que busques un anticipo deliberado. No cortes una frase por la mera presencia de un silencio breve.
+- **Pre-revisión visual:** ejecutá las comprobaciones livianas disponibles (`lint-scenes.js` y `render --profile explore`) antes de generar la hoja oficial con `contact.js`. No regeneres la hoja completa para corregir errores básicos detectables por código o validaciones existentes. No afirmes que verificaste colisiones o márgenes de forma automática mientras no exista una comprobación real que lo respalde.
+- **Validación de audio diferida:** ejecutá `audio.js --strict` una sola vez después de congelar las mezclas WAV y `audio-manifest.json`. No lo re-ejecutes tras ediciones menores de documentación.
+- **Plantillas de serie (`docs/series/`):** Si el prompt indica que la producción pertenece a una serie (por ejemplo `ARCHIVO`), leer `docs/series/<serie>.md` antes de definir `timeline.json`, construir `scene/` o mezclar audio, y respetar su estructura narrativa y visual.

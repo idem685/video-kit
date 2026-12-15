@@ -22,6 +22,7 @@ Contrato obligatorio para agentes: `AGENTS.md`. Audio especializado: `docs/SOUND
 14. [Tests y verificación](#14-tests-y-verificación)
 15. [Preflight (diagnóstico de solo lectura)](#15-preflight-diagnóstico-de-solo-lectura)
 16. [Estado consolidado (`status.js`) y entrega verificada](#16-estado-consolidado-statusjs-y-entrega-verificada)
+17. [Reglas operativas para producciones](#17-reglas-operativas-para-producciones)
 
 ---
 
@@ -67,14 +68,18 @@ projects/<slug>/
   scene/                     copia de components/scene-starter (index.html)
   candidates/                recursos candidatos en evaluación (fuera de assets/ y de visual_hash)
   assets/capturas/  assets/media/  assets/logos/
+  assets/brand/  assets/fonts/  assets/textures/          (solo con --brand)
   audio/sources/  audio/candidates/  audio/selected/  audio/mixes/  audio/licenses/
+  audio/base/music/  audio/base/sfx/  audio/base/licenses/   (solo con --brand)
   audio/audio-manifest.json  {project, fps, entries: [], mixes: []}
   renders/frames/  previews/  entrega/  qc/
 ```
 
 - La preproducción se documenta con `docs/PRODUCTION_BRIEF_TEMPLATE.md` (guion hablado, textos visuales aprobados, mapa de assets, storyboard y dirección de arte).
 - **Candidatos vs. assets:** los recursos en evaluación viven en `candidates/` (raíz del proyecto, fuera de `assets/`); no participan del render ni de `visual_hash`. En `assets/` van solo los recursos definitivos/asignados. Todo archivo dentro de `assets/` participa de `visual_hash` (incluidos archivos no referenciados o auxiliares): agregar, quitar o modificar uno invalida frames y aprobaciones. Pasá un recurso de `candidates/` a `assets/` solo cuando esté aprobado/seleccionado.
+- **Biblioteca de marca (`--brand`):** `assets/brands/<nombre>/` es una biblioteca compartida del repo. `scaffold.js --brand <nombre>` copia `brand/` → `assets/brand/`, `fonts/` → `assets/fonts/`, `textures/` → `assets/textures/` y `audio_base/` → `audio/base/` como archivos reales. La marca `lo-que-dicen` incluye isotipo, tipografías OFL, textura editorial y base de música/SFX Mixkit con respaldos de licencia, documentada en `brand_manifest.json`. No copia fotos, locuciones ni mezclas finales de una producción.
 - El scaffold **no** crea `audio/SOUND_MANIFEST.md` (lo genera `kit/audio.js`) ni `audio/README.md`.
+- `audio/locution_cues.json` es opcional: lo genera `kit/audio-cues.js` para analizar pausas de locución; ningún proyecto existente lo necesita para funcionar.
 - `renders/` está ignorado por git (`.gitignore`: `projects/*/renders/`, `projects/*/assets/media/*`, `node_modules/`, binarios de `tools/`).
 - Las escenas pueden agregar carpetas propias dentro de `assets/` (por ejemplo `photos/`, `fonts/`, `textures/`, `brand/`); el kit no las exige ni las crea.
 - Archivos generados por el motor dentro de `renders/`: manifiestos, frames, `.approval.json`, `.encodes.json`, sidecars `.encode.json`, `runs.jsonl`, `qc/qc_*.json`, `previews/plans/*`, `previews/qc/contact_sheet.png`. No se editan a mano.
@@ -187,13 +192,16 @@ Todos los scripts se invocan con `node kit/<script>.js ...`. Reglas generales de
 ```
 node kit/scaffold.js <slug> [--aspect 9x16|16x9] [--width N] [--height N] [--fps N]
                      [--duration <seg>] [--title "..."] [--accent "#RRGGBB"]
-                     [--force] [--out <dir>]
+                     [--brand <nombre>] [--force] [--out <dir>]
+# también: node kit/scaffold.js --project <slug> ...
 ```
 
 - Defaults: `aspect 9x16` (1080×1920), `fps 30`, `duration 10`, `title` derivado del slug, `accent #E11D2E`, `out projects` (relativo a la raíz del kit si no es absoluto).
 - Crea `project.json` (incluye `elements.main_title` con el título en mayúsculas), `PROJECT.md` (plantilla creativa), `audio/audio-manifest.json`, carpetas y copia `components/scene-starter` a `scene/`.
-- `--force`: sobrescribe `project.json`, `PROJECT.md` y `scene/` si el slug ya existe (no borra `renders/` ni `audio/`).
-- Exit 1 si falta slug o el proyecto existe sin `--force`.
+- `--project <slug>` es un alias del slug posicional (misma semántica).
+- `--brand <nombre>` copia la biblioteca `assets/brands/<nombre>/` como archivos reales: `brand/` → `assets/brand/`, `fonts/` → `assets/fonts/`, `textures/` → `assets/textures/`, `audio_base/` → `audio/base/`. La marca debe existir; si no, exit 1 con mensaje claro. Sin `--brand` el scaffold no toca estas carpetas.
+- `--force`: sobrescribe `project.json`, `PROJECT.md`, `scene/` y, si se usa `--brand`, los archivos de la biblioteca de marca. No borra `renders/` ni `audio/`.
+- Exit 1 si falta slug, la marca no existe, el proyecto existe sin `--force`.
 
 ### `kit/doctor.js`
 
@@ -351,6 +359,22 @@ node kit/audio.js --project projects/<slug> [--strict] [--soundboard]
 - `--soundboard`: genera `audio/soundboard-data.js` (solo si el usuario lo pide).
 - No falla sin `--strict`: informa pendientes y genera el manifiesto igual.
 
+### `kit/audio-cues.js`
+
+```
+node kit/audio-cues.js --project <slug|projects/<slug>> [--input <ruta>]
+                       [--offset-sec 1.0] [--closing-sec 1.5]
+                       [--noise -38dB] [--min-silence 0.10] [--major-threshold 0.25]
+```
+
+- Primer paso del análisis de locución, antes de redactar `timeline.json`. No modifica el audio ni `timeline.json`: escribe `audio/locution_cues.json` (JSON con 2 espacios).
+- `--project`: acepta `<slug>` o `projects/<slug>`. Lee `fps` de `project.json` (fallback `30` si no existe o no está definido).
+- `--input`: opcional, ruta relativa al proyecto (o absoluta). Si se omite, autodetecta el único archivo de `audio/sources/` con extensión `.mp3`, `.wav`, `.m4a`, `.aac`, `.ogg` o `.flac`; con 0 o más de 1 archivo sale con exit 1 y mensaje claro.
+- Obtiene duración, sample rate y canales con `ffprobe`; ejecuta una pasada de `ffmpeg silencedetect=noise=<noise>:d=<min-silence>` y parsea `silence_start`, `silence_end` y `silence_duration`.
+- Calcula `leading_silence_sec`, `trailing_silence_sec`, `speech_start_sec`, `speech_end_sec`, `effective_speech_sec`, `voice_start_video_sec`/`voice_start_frame`, `recommended_total_sec`/`recommended_total_frames`, y listas `speech_regions`, `major_pauses` (duración ≥ `major_threshold`) y `minor_pauses` (entre `min_silence` y `major_threshold`).
+- Los tiempos de fuente se mapean al video sumando `offset_sec`. Cada pausa interna incluye `source_mid_sec`, `video_cut_sec` y `video_cut_frame` (punto medio del silencio desplazado por el offset). Son referencias técnicas para revisión editorial, no cortes automáticos.
+- Exit 1 ante proyecto inexistente, audio fuente faltante/ambiguo, parámetros inválidos o fallo de `ffprobe`/`ffmpeg`.
+
 ### `pnpm` scripts (`package.json`)
 
 | Script | Equivale a |
@@ -379,6 +403,7 @@ Los flags extra se agregan después del script (`pnpm render --project projects/
 ```powershell
 # 0. Crear proyecto
 node kit/scaffold.js mi-video --duration 20 --title "Título real"
+# con marca compartida: node kit/scaffold.js mi-video --brand lo-que-dicen
 # (horizontal: --aspect 16x9; otro tamaño: --width/--height; --out para pruebas temporales)
 
 # 1. Editar escena, assets, project.json/PROJECT.md/elements; audio según SOUND_WORKFLOW
@@ -853,7 +878,9 @@ Solo datos narrativos reales: coordenadas geográficas reales, una fecha histór
   - `tests/status.test.js` (5 tests): estados de todo el ciclo, legacy, JSON corrupto, `--no-hash`, errores CLI y solo lectura.
   - `tests/mux-delivery.test.js` (5 tests): mux registrado como alterno, `--replace` exitoso/fallo FFmpeg/fallo registro con restauración y `delivery.verified`.
   - `tests/e2e-workflow.test.js` (1 test): flujo integral scaffold → preflight → contact auto → invalidación → draft/master/QC reutilizado → mux replace → status delivery.
-  - Total actual: 85 tests.
+  - `tests/scaffold-brand.test.js` (3 tests): copia real de la biblioteca de marca, estructura, error de marca inexistente y compatibilidad sin `--brand`.
+  - `tests/audio-cues.test.js` (4 tests): regiones de voz, pausas mayores/menores, `video_cut_frame` con offset, `recommended_total_frames`, error sin audio fuente, ambigüedad sin `--input` y flags CLI/fallback de fps.
+  - Total actual: 92 tests.
 - `pnpm lint` = `node kit/lint-scenes.js` (global, bloqueante).
 - `node kit/doctor.js` verifica el entorno.
 - Los tests y el lint no deben ejecutarse sobre producciones reales para probar cambios: usar copias temporales fuera de `projects/` o los fixtures de `tests/`.
@@ -944,3 +971,65 @@ node kit/status.js --project projects/<slug> [--json] [--no-hash]
 **Alternos en `renders/entrega/`:** todo MP4 que no sea el canónico se lista en `delivery.alternates` con `classification`: `draft` (entrada profile draft), `mux_alternate` (entrada operation mux), `master_alternate` (otra entrada master) o `unregistered` (sin registro). Un alterno nunca cuenta como master entregado.
 
 `next_allowed` indica la próxima operación permitida con comando exacto y `requires_human` (p. ej. `contact.js`/`render.js`/`encode.js`/`qc.js`/`approve.js --stage contact|draft`/`deliver`), reutilizando `approval.js` (`checkStage`, `checkRenderGate`, `checkEncodeGate`, `inspectContact`, `inspectFrames`, `draftContext`, `resolveAudio`).
+
+---
+
+## 17. Reglas operativas para producciones
+
+Complementan §3–§5 y `AGENTS.md` §8. Buscan evitar trabajo repetido sin cambiar gates ni validaciones.
+
+### 17.1 Cronómetro real desde el inicio
+
+- Crear `projects/<slug>/production_metrics.json` al comenzar la producción, antes de leer el brief, analizar assets o ejecutar `preflight`/`doctor`.
+- Registrar `started_at` y `ended_at` con timestamps reales (por ejemplo `Get-Date -Format o`) al iniciar y cerrar cada etapa. No reconstruir tiempos con `mtime` ni estimarlos después.
+- Estructura mínima:
+
+```json
+{
+  "project": "<slug>",
+  "started_at": "2026-12-14T20:00:00.000-03:00",
+  "finished_at": null,
+  "stages": [
+    {
+      "id": "stage_1_reading",
+      "name": "Lectura y estado",
+      "started_at": "2026-12-14T20:00:00.000-03:00",
+      "ended_at": null,
+      "status": "in_progress"
+    }
+  ]
+}
+```
+
+- `status`: `in_progress | completed | omitted | blocked`. Una etapa omitida no lleva duración inventada; una etapa en curso no se informa como completada.
+
+### 17.2 Política de ejecución de tests
+
+- Si el trabajo se limita a `projects/` y no se modificó `kit/`, dependencias ni `tests/`, **no** ejecutar `pnpm test` completo.
+- Ejecutar `pnpm test` cuando se edite `kit/`, dependencias o `tests/`, o cuando el usuario lo pida.
+
+### 17.3 Orden de sincronización de audio
+
+- Como primer paso del análisis de locución, antes de redactar `timeline.json`, ejecutar `node kit/audio-cues.js --project <slug>` (ver §4). Genera `audio/locution_cues.json` con regiones de voz, pausas mayores/menores y frames recomendados.
+- La utilidad analiza la pista original con `ffmpeg silencedetect` (internamente). Para depuración manual, el comando equivalente es:
+
+```powershell
+ffmpeg -hide_banner -i audio/sources/<locucion> -af silencedetect=noise=-38dB:d=0.10 -f null NUL
+```
+
+(En Linux/macOS: `-f null /dev/null`.)
+
+- Usar los silencios detectados como **referencias** de sincronización, no como límites automáticos de frase. Verificar auditivamente las pausas y no cortar una frase por la mera presencia de un silencio breve.
+- Documentar comando, umbral, resultados y ajustes (por ejemplo en `timeline.json → sync_notes` y/o `PROJECT.md`).
+
+### 17.4 Pre-revisión visual antes de `contact.js`
+
+- Ejecutar `node kit/lint-scenes.js --project <slug>` y capturas livianas con `node kit/render.js --project <slug> --profile explore --from X --to Y --scale 0.25`.
+- Revisar candidatos/estructura de escena antes de generar la hoja oficial. Evitar regenerar `contact.js` para corregir errores básicos detectables por lint, código o previews.
+- No afirmar verificación automática de colisiones, overflow o márgenes: en esta tanda no existe una herramienta de layout que lo respalde.
+
+### 17.5 Validación de audio diferida
+
+- Ejecutar `node kit/audio.js --project <slug> --strict` **una sola vez** después de congelar las mezclas WAV y `audio-manifest.json`.
+- No re-ejecutarlo tras ediciones menores de documentación; las mediciones deben corresponder a los archivos definitivos. El QC final del MP4 sigue siendo independiente (`qc.js --loudness`).
+

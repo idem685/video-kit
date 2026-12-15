@@ -1,0 +1,237 @@
+{
+  "brand": "lo-que-dicen",
+  "source_project": "projects/lo-que-dicen-tres-anos-milei",
+  "copy_map": {
+    "brand": "assets/brand",
+    "fonts": "assets/fonts",
+    "textures": "assets/textures",
+    "audio_base": "audio/base"
+  },
+  "notes": [
+    "Biblioteca de activos base de la marca Lo que dicen, verificada desde projects/lo-que-dicen-tres-anos-milei.",
+    "Se copian archivos reales con scaffold.js --brand lo-que-dicen.",
+    "No incluye fotografías, locuciones ni mezclas finales de producciones.",
+    "El uso de cada archivo conserva la licencia o condición registrada en este manifiesto."
+  ],
+  "files": [
+    {
+      "path": "brand/logo_loquedicen.png",
+      "project_destination": "assets/brand/logo_loquedicen.png",
+      "kind": "logo",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/brand/logo_loquedicen.png",
+      "description": "Isotipo oficial de Lo que dicen, 2000 × 2000 px RGBA.",
+      "source": "Activo oficial de la marca Lo que dicen",
+      "license": "Uso de marca Lo que dicen; activo oficial, no es un recurso de stock.",
+      "sha1": "8a976d2735e54e492398a4b48a2e365f62725fab"
+    },
+    {
+      "path": "fonts/Anton-Regular.ttf",
+      "project_destination": "assets/fonts/Anton-Regular.ttf",
+      "kind": "font",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/Anton-Regular.ttf",
+      "description": "Tipografía Anton, titulares.",
+      "source": "Anton (Google Fonts)",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_Anton.txt",
+      "sha1": "052032168cd9f8ec4a5a514b3a887fb514d82907"
+    },
+    {
+      "path": "fonts/Archivo-Variable.ttf",
+      "project_destination": "assets/fonts/Archivo-Variable.ttf",
+      "kind": "font",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/Archivo-Variable.ttf",
+      "description": "Tipografía Archivo variable, bajadas y cuerpos.",
+      "source": "Archivo (Google Fonts)",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_Archivo.txt",
+      "sha1": "7b9deb8883fbf04a3a623094affd293bdae5a0fe"
+    },
+    {
+      "path": "fonts/IBMPlexMono-Regular.ttf",
+      "project_destination": "assets/fonts/IBMPlexMono-Regular.ttf",
+      "kind": "font",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/IBMPlexMono-Regular.ttf",
+      "description": "IBM Plex Mono regular, rótulos y metadatos editoriales.",
+      "source": "IBM Plex Mono (Google Fonts)",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_IBMPlexMono.txt",
+      "sha1": "2b7c2393fff41a6e1446fd6351002e1aa1a999e8"
+    },
+    {
+      "path": "fonts/IBMPlexMono-Medium.ttf",
+      "project_destination": "assets/fonts/IBMPlexMono-Medium.ttf",
+      "kind": "font",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/IBMPlexMono-Medium.ttf",
+      "description": "IBM Plex Mono medium, rótulos y metadatos editoriales.",
+      "source": "IBM Plex Mono (Google Fonts)",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_IBMPlexMono.txt",
+      "sha1": "d1246280a315c377a651879047723bab6e3b411e"
+    },
+    {
+      "path": "fonts/IBMPlexMono-SemiBold.ttf",
+      "project_destination": "assets/fonts/IBMPlexMono-SemiBold.ttf",
+      "kind": "font",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/IBMPlexMono-SemiBold.ttf",
+      "description": "IBM Plex Mono semibold, rótulos y metadatos editoriales.",
+      "source": "IBM Plex Mono (Google Fonts)",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_IBMPlexMono.txt",
+      "sha1": "f3a7efe0dc14fce44455e570ab6dea33dddc5133"
+    },
+    {
+      "path": "fonts/OFL_Anton.txt",
+      "project_destination": "assets/fonts/OFL_Anton.txt",
+      "kind": "license",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/OFL_Anton.txt",
+      "description": "Texto de licencia SIL OFL de Anton.",
+      "source": "SIL Open Font License",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_Anton.txt",
+      "sha1": "e251fab64c419e36031b606a22fe712aa84a9366"
+    },
+    {
+      "path": "fonts/OFL_Archivo.txt",
+      "project_destination": "assets/fonts/OFL_Archivo.txt",
+      "kind": "license",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/OFL_Archivo.txt",
+      "description": "Texto de licencia SIL OFL de Archivo.",
+      "source": "SIL Open Font License",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_Archivo.txt",
+      "sha1": "35d54efe9577f2057e8bdb5f77ec50e21fd0c09c"
+    },
+    {
+      "path": "fonts/OFL_IBMPlexMono.txt",
+      "project_destination": "assets/fonts/OFL_IBMPlexMono.txt",
+      "kind": "license",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/fonts/OFL_IBMPlexMono.txt",
+      "description": "Texto de licencia SIL OFL de IBM Plex Mono.",
+      "source": "SIL Open Font License",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL_IBMPlexMono.txt",
+      "sha1": "0ae1afdcc6d9bc8ed3195c89cbcba5fcd3dda1db"
+    },
+    {
+      "path": "textures/grain.png",
+      "project_destination": "assets/textures/grain.png",
+      "kind": "texture",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/assets/textures/grain.png",
+      "description": "Textura de grano editorial del sistema visual de Lo que dicen.",
+      "source": "Sistema visual de Lo que dicen",
+      "license": "Uso interno de la marca Lo que dicen; activo propio del sistema visual.",
+      "sha1": "0de396d22e813d4738ce2746c5e97081768685b0"
+    },
+    {
+      "path": "audio_base/music/music_first_kiss_eugenio_mininni.mp3",
+      "project_destination": "audio/base/music/music_first_kiss_eugenio_mininni.mp3",
+      "kind": "music",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/music_first_kiss_eugenio_mininni.mp3",
+      "description": "Música «First Kiss», lecho musical.",
+      "source": "Mixkit",
+      "author": "Eugenio Mininni",
+      "url": "https://mixkit.co/free-stock-music/first-kiss/",
+      "license": "Mixkit Stock Music Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "88f8249aa34f8ef261f7d1eca8c98feedbd7e12d"
+    },
+    {
+      "path": "audio_base/music/music_silent_descent_eugenio_mininni.mp3",
+      "project_destination": "audio/base/music/music_silent_descent_eugenio_mininni.mp3",
+      "kind": "music",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/music_silent_descent_eugenio_mininni.mp3",
+      "description": "Música «Silent Descent», lecho musical.",
+      "source": "Mixkit",
+      "author": "Eugenio Mininni",
+      "url": "https://mixkit.co/free-stock-music/silent-descent/",
+      "license": "Mixkit Stock Music Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "31212128b90f2382f3860cb5588bac52472e158b"
+    },
+    {
+      "path": "audio_base/music/music_tapis_eugenio_mininni.mp3",
+      "project_destination": "audio/base/music/music_tapis_eugenio_mininni.mp3",
+      "kind": "music",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/music_tapis_eugenio_mininni.mp3",
+      "description": "Música «Tapis», lecho musical.",
+      "source": "Mixkit",
+      "author": "Eugenio Mininni",
+      "url": "https://mixkit.co/free-stock-music/tapis/",
+      "license": "Mixkit Stock Music Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "6559b268306e53ce00c263b6cbffab1bf6c9075e"
+    },
+    {
+      "path": "audio_base/sfx/sfx_cinematic_whoosh_fast_transition_1492.wav",
+      "project_destination": "audio/base/sfx/sfx_cinematic_whoosh_fast_transition_1492.wav",
+      "kind": "sfx",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/sfx_cinematic_whoosh_fast_transition_1492.wav",
+      "description": "Whoosh cinematográfico rápido de transición.",
+      "source": "Mixkit",
+      "url": "https://assets.mixkit.co/active_storage/sfx/1492/1492.wav",
+      "license": "Mixkit Sound Effects Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "1d02ea26093f65f53eeeac4f28bcc4e136cc41c2"
+    },
+    {
+      "path": "audio_base/sfx/sfx_fast_small_sweep_transition_166.wav",
+      "project_destination": "audio/base/sfx/sfx_fast_small_sweep_transition_166.wav",
+      "kind": "sfx",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/sfx_fast_small_sweep_transition_166.wav",
+      "description": "Sweep corto de transición.",
+      "source": "Mixkit",
+      "url": "https://assets.mixkit.co/active_storage/sfx/166/166.wav",
+      "license": "Mixkit Sound Effects Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "e8f08034c22a3d54e4fd893e5c8df0844c5604d8"
+    },
+    {
+      "path": "audio_base/sfx/sfx_fast_whoosh_transition_1490.wav",
+      "project_destination": "audio/base/sfx/sfx_fast_whoosh_transition_1490.wav",
+      "kind": "sfx",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/sfx_fast_whoosh_transition_1490.wav",
+      "description": "Whoosh rápido de transición.",
+      "source": "Mixkit",
+      "url": "https://assets.mixkit.co/active_storage/sfx/1490/1490.wav",
+      "license": "Mixkit Sound Effects Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "ea298cb984f4176dd078c2f37b4bd127b1290b12"
+    },
+    {
+      "path": "audio_base/sfx/sfx_short_transition_sweep_175.wav",
+      "project_destination": "audio/base/sfx/sfx_short_transition_sweep_175.wav",
+      "kind": "sfx",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/sfx_short_transition_sweep_175.wav",
+      "description": "Sweep corto de transición de escena.",
+      "source": "Mixkit",
+      "url": "https://assets.mixkit.co/active_storage/sfx/175/175.wav",
+      "license": "Mixkit Sound Effects Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "cc895928944f886de4e7023a7c44a92385d08d0a"
+    },
+    {
+      "path": "audio_base/sfx/sfx_typewriter_soft_click_1125.wav",
+      "project_destination": "audio/base/sfx/sfx_typewriter_soft_click_1125.wav",
+      "kind": "sfx",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/candidates/sfx_typewriter_soft_click_1125.wav",
+      "description": "Click suave de máquina de escribir para acentos de dato.",
+      "source": "Mixkit",
+      "url": "https://assets.mixkit.co/active_storage/sfx/1125/1125.wav",
+      "license": "Mixkit Sound Effects Free License",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "ca7bde83a84649cef88569ff321112052421fb79"
+    },
+    {
+      "path": "audio_base/licenses/mixkit_licenses.txt",
+      "project_destination": "audio/base/licenses/mixkit_licenses.txt",
+      "kind": "license",
+      "origin": "projects/lo-que-dicen-tres-anos-milei/audio/licenses/mixkit_licenses.txt",
+      "description": "Respaldo local de licencias Mixkit Stock Music Free License y Mixkit Sound Effects Free License, con URLs y archivos usados.",
+      "source": "Mixkit",
+      "url": "https://mixkit.co/license/",
+      "license": "Respaldo local de licencias Mixkit; consultado 2026-12-14 UTC.",
+      "license_file": "audio_base/licenses/mixkit_licenses.txt",
+      "sha1": "e88115aaf15e5c863b3ee41aaa492ef4bc058e9d"
+    }
+  ]
+}

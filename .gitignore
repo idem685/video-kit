@@ -1,6 +1,10 @@
 node_modules/
 tools/*.exe
 tools/*.dll
+projects/*
+!projects/README.md
+!projects/demo-horizontal/
+!projects/demo-vertical/
 projects/*/renders/
 projects/*/assets/media/*
 !projects/*/assets/media/README.md

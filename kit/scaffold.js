@@ -6,15 +6,16 @@
  *   node kit/scaffold.js mi-video
  *   node kit/scaffold.js spot-16x9 --aspect 16x9 --duration 20 --title "Campaña"
  *   node kit/scaffold.js serie --width 1080 --height 1920 --fps 30 --duration 50
+ *   node kit/scaffold.js --project serie --brand lo-que-dicen
  */
 const fs = require('fs');
 const path = require('path');
 const { KIT_ROOT, arg, flag } = require('./project');
 
 const positional = process.argv.slice(2).filter((v, i, all) => !v.startsWith('--') && !all[i - 1]?.startsWith('--'));
-const slug = positional[0];
+const slug = arg('project', null) || positional[0];
 if (!slug) {
-  console.error('Uso: node kit/scaffold.js <slug> [--aspect 9x16|16x9] [--duration 10] [--title "..."]');
+  console.error('Uso: node kit/scaffold.js <slug> [--aspect 9x16|16x9] [--duration 10] [--title "..."] [--brand <nombre>]');
   process.exit(1);
 }
 
@@ -29,6 +30,7 @@ const duration = Number(arg('duration', '10'));
 const title = arg('title', slug.replace(/[-_]+/g, ' '));
 const accent = arg('accent', '#E11D2E');
 const force = flag('force', false);
+const brand = arg('brand', null);
 
 const projectsDirArg = arg('out', 'projects');
 const projectsDir = path.isAbsolute(projectsDirArg)
@@ -38,6 +40,27 @@ const target = path.join(projectsDir, slug);
 if (fs.existsSync(target) && !force) {
   console.error(`Ya existe ${target}. Usá --force para sobrescribir la escena y el project.json.`);
   process.exit(1);
+}
+
+// Valida la marca antes de crear el proyecto: si no existe, no deja restos.
+let brandDir = null;
+if (brand) {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(brand)) {
+    console.error(`Nombre de marca inválido: "${brand}". Usá letras, números, punto, guion o guion bajo.`);
+    process.exit(1);
+  }
+  const brandsRoot = path.join(KIT_ROOT, 'assets', 'brands');
+  brandDir = path.join(brandsRoot, brand);
+  if (!fs.existsSync(brandDir) || !fs.statSync(brandDir).isDirectory()) {
+    const available = fs.existsSync(brandsRoot)
+      ? fs.readdirSync(brandsRoot, { withFileTypes: true })
+        .filter(entry => entry.isDirectory())
+        .map(entry => entry.name)
+        .sort()
+      : [];
+    console.error(`No existe la marca "${brand}" en assets/brands/.${available.length ? ` Marcas disponibles: ${available.join(', ')}.` : ''}`);
+    process.exit(1);
+  }
 }
 
 const dirs = [
@@ -60,6 +83,30 @@ for (const dir of dirs) fs.mkdirSync(path.join(target, dir), { recursive: true }
 
 const template = path.join(KIT_ROOT, 'components', 'scene-starter');
 fs.cpSync(template, path.join(target, 'scene'), { recursive: true });
+
+// Biblioteca de marca opcional: copia archivos reales (sin symlinks) desde
+// assets/brands/<nombre>/, preservando la estructura esperada por el kit.
+// La existencia/nombre de la marca ya se validó antes de crear el proyecto.
+if (brandDir) {
+  const brandCopyMap = [
+    ['brand', path.join(target, 'assets', 'brand')],
+    ['fonts', path.join(target, 'assets', 'fonts')],
+    ['textures', path.join(target, 'assets', 'textures')],
+    ['audio_base', path.join(target, 'audio', 'base')]
+  ];
+  let copied = 0;
+  for (const [sourceName, destination] of brandCopyMap) {
+    const source = path.join(brandDir, sourceName);
+    if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) continue;
+    fs.mkdirSync(destination, { recursive: true });
+    fs.cpSync(source, destination, { recursive: true, force, dereference: true });
+    copied++;
+  }
+  if (!copied) {
+    console.error(`La marca "${brand}" no tiene carpetas de activos reconocidas (brand/, fonts/, textures/, audio_base/).`);
+    process.exit(1);
+  }
+}
 
 const totalFrames = Math.round(duration * fps);
 const config = {
@@ -210,6 +257,7 @@ fs.writeFileSync(path.join(target, 'audio', 'audio-manifest.json'),
 
 console.log(`Proyecto: ${path.relative(process.cwd(), target)}`);
 console.log(`  ${width}x${height} @ ${fps} fps · ${duration}s (${totalFrames} frames)`);
+if (brand) console.log(`  Marca: ${brand} → assets/brand, assets/fonts, assets/textures, audio/base`);
 console.log('\nFlujo obligatorio (4 etapas, con aprobación humana entre medio):');
 console.log(`  1. Editá ${path.relative(process.cwd(), path.join(target, 'scene', 'index.html'))} y PROJECT.md`);
 console.log('     Textos/imágenes reutilizables: project.json → elements y data-el en la escena (ver docs/GUIA.md).');
